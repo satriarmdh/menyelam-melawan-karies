@@ -516,8 +516,8 @@
                 </svg>
             </button>
 
-            <!-- Menu 1: Apa Penyebab Karies? -> # (Placeholder) -->
-            <a href="#" class="menu-btn" id="menuBtn1" aria-label="Menu 1: Apa Penyebab Karies?">
+            <!-- Menu 1: Apa Penyebab Karies? -> Chapter 4 -->
+            <a href="chapter4.html" class="menu-btn" id="menuBtn1" aria-label="Menu 1: Apa Penyebab Karies?">
                 <img src="./addon-image/main-menu/menu-1-crop.png" alt="Apa Penyebab Karies?" class="menu-btn-img"
                     draggable="false" />
             </a>
@@ -640,7 +640,7 @@
                 bgmAudio.play();
             });
 
-            // 5. TOAST NOTIFICATION UNTUK MENU YANG BELUM TERSEDIA (MENU 1 & 3)
+            // 5. TOAST NOTIFICATION HELPER
             function showToast(message) {
                 toastMsg.textContent = message;
                 toast.classList.add('show');
@@ -649,12 +649,6 @@
                     toast.classList.remove('show');
                 }, 2400);
             }
-
-            // Menu 1: Apa Penyebab Karies? -> Placeholder Toast
-            document.getElementById('menuBtn1').addEventListener('click', (e) => {
-                e.preventDefault();
-                showToast('🚧 Materi "Apa Penyebab Karies?" Segera Hadir!');
-            });
         });
     </script>
 </body>

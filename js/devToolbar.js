@@ -5,11 +5,12 @@
     const isChapter1 = window.location.pathname.includes('chapter1');
     const isChapter2 = window.location.pathname.includes('chapter2');
     const isChapter3 = window.location.pathname.includes('chapter3');
+    const isChapter4 = window.location.pathname.includes('chapter4');
 
-    if (!isChapter1 && !isChapter2 && !isChapter3) return;
+    if (!isChapter1 && !isChapter2 && !isChapter3 && !isChapter4) return;
 
     const maxParts = 8;
-    const chapterName = isChapter1 ? 'Chapter 1' : (isChapter2 ? 'Chapter 2' : 'Chapter 3');
+    const chapterName = isChapter1 ? 'Chapter 1' : (isChapter2 ? 'Chapter 2' : (isChapter3 ? 'Chapter 3' : 'Chapter 4'));
 
     // Inject styles
     const style = document.createElement('style');
