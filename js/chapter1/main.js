@@ -1,5 +1,5 @@
 import { state, dom, allVideos, videos } from "./state.js";
-import { preloadPart, ensurePartLoaded, releasePartVideos } from "./loader.js";
+import { preloadPart, ensurePartLoaded, releasePartVideos, unloadPartVideos } from "./loader.js";
 import { unlockAudioContext, stopAllWebAudio } from '../audioManager.js';
 
 // AREA IMPORT FUNGSI PART
@@ -14,6 +14,22 @@ import { playPart8, initPart8 } from './parts/part8.js';
 
 // IMPORT SEAMLESS QUIZ MODULE
 import '../quiz.js';
+
+// Batasi WebGL devicePixelRatio (maks 1.5) agar HP layar rapat (DPR 2.5-3x) tidak over-render
+const MAX_WEBGL_DPR = 1.5;
+function applyPixelRatioCap(sceneEl) {
+    if (!sceneEl || !sceneEl.renderer) return;
+    const renderer = sceneEl.renderer;
+    if (!renderer._dprCapInstalled) {
+        renderer._dprCapInstalled = true;
+        const origSetPixelRatio = renderer.setPixelRatio.bind(renderer);
+        renderer.setPixelRatio = function (value) {
+            const capped = Math.min(Number(value) || 1, MAX_WEBGL_DPR);
+            return origSetPixelRatio(capped);
+        };
+    }
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+}
 
 // -----------------------------------------------------------------------------
 // 1. PRIORITAS BUFFERING: MUAT HANYA PART 1 DI AWAL (LAZY LOADING)
@@ -43,11 +59,17 @@ if (!isWindowLoaded) {
 
 let isSceneLoaded = false;
 if (dom.arScene) {
+    applyPixelRatioCap(dom.arScene);
+    dom.arScene.addEventListener('renderstart', () => {
+        applyPixelRatioCap(dom.arScene);
+    }, { once: true });
     if (dom.arScene.hasLoaded) {
         isSceneLoaded = true;
+        applyPixelRatioCap(dom.arScene);
     } else {
         dom.arScene.addEventListener('loaded', () => {
             isSceneLoaded = true;
+            applyPixelRatioCap(dom.arScene);
             checkAndUnlockIfReady();
         }, { once: true });
     }
@@ -62,6 +84,7 @@ if (dom.arScene) {
     dom.arScene.addEventListener('arReady', () => {
         console.log('📷 [Chapter 1] MindAR Camera stream & AR Scene telah siap!');
         isArReady = true;
+        applyPixelRatioCap(dom.arScene);
         checkAndUnlockIfReady();
     });
     dom.arScene.addEventListener('arError', (err) => {
@@ -323,6 +346,10 @@ export function restartFromBeginning() {
     allContainers.forEach((c) => { if (c) c.setAttribute("visible", false); });
 
     allVideos.forEach((v) => { if (v) { v.pause(); v.currentTime = 0; } });
+    for (let p = 2; p <= 8; p++) {
+        unloadPartVideos(p);
+    }
+    preloadPart(1);
 
     state.currentPart = 0;
     state.part1Finished = false; state.part2Finished = false; state.part3Finished = false;

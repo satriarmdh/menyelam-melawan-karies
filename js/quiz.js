@@ -1,4 +1,5 @@
 import { CDN_BASE } from "./cdnConfig.js";
+import { getAudioContext, unlockAudioContext, preloadAudio, createWebAudioPlayer } from "./audioManager.js";
 
 // Quiz AR Logic - Marker 8 MindAR Experience
 // Mendukung Quiz 1, 2, 3, 4, 5 dan Final Score secara Seamless (Single-Page Experience):
@@ -222,21 +223,92 @@ let isNextButtonActive = false;
 let isNavigatingNext = false;
 let isHomeButtonActive = false;
 let isNavigatingHome = false;
-let audioCtx = null;
 let introStartTime = 0;
 let monitorRaf = null;
+let completionCleanup = null;
+
+function clearCompletionMonitor() {
+    if (typeof completionCleanup === 'function') {
+        completionCleanup();
+        completionCleanup = null;
+    }
+}
+
+const quizAudioPlayerMap = new Map();
+function getQuizAudioPlayer(id) {
+    if (!id) return null;
+    if (quizAudioPlayerMap.has(id)) return quizAudioPlayerMap.get(id);
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const player = el._webAudioWrapper || createWebAudioPlayer(el);
+    quizAudioPlayerMap.set(id, player);
+    return player;
+}
+
+function preloadQuizAudioById(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const src = el.getAttribute('src') || el.src;
+    if (src) preloadAudio(src);
+}
+
+function stopPart8SoundSafely() {
+    const soundV8 = document.getElementById('sound-v8');
+    if (!soundV8) return;
+    if (soundV8._webAudioWrapper) {
+        try {
+            soundV8._webAudioWrapper.pause();
+            soundV8._webAudioWrapper.currentTime = 0;
+            soundV8._webAudioWrapper.onended = null;
+        } catch (e) {}
+    }
+    try {
+        soundV8.pause();
+        soundV8.currentTime = 0;
+        soundV8.onended = null;
+    } catch (e) {}
+}
+
+function playQuizFeedbackAudio(player, label) {
+    if (!player) return;
+    try {
+        unlockAudioContext();
+        player.pause();
+        player.currentTime = 0;
+        player.muted = false;
+        player.volume = 1.0;
+        const p = player.play();
+        if (p && typeof p.catch === 'function') {
+            p.catch((err) => {
+                console.warn(`⚠️ [Quiz AR] Retry play ${label}:`, err);
+                setTimeout(() => {
+                    if (quizState === 'RESULT_PLAYING') {
+                        try {
+                            unlockAudioContext();
+                            player.muted = false;
+                            player.volume = 1.0;
+                            player.play().catch(e => console.error(`❌ Play ${label} error:`, e));
+                        } catch (e) {}
+                    }
+                }, 150);
+            });
+        }
+    } catch (e) {
+        console.error(`❌ [Quiz AR] Exception playing ${label}:`, e);
+    }
+}
 
 // Update UI info jika di standalone quiz
 if (isStandalone && loadingTitle) loadingTitle.textContent = currentQuiz.title;
 
-// Web Audio API tactile feedback
+// Web Audio API tactile feedback (menggunakan singleton AudioContext)
 function playChime(isCorrect) {
     try {
-        if (!audioCtx) {
-            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        }
+        unlockAudioContext();
+        const audioCtx = getAudioContext();
+        if (!audioCtx) return;
         if (audioCtx.state === 'suspended') {
-            audioCtx.resume();
+            audioCtx.resume().catch(() => {});
         }
         const now = audioCtx.currentTime;
         const osc = audioCtx.createOscillator();
@@ -399,21 +471,14 @@ window.__startQuizSeamless = function (targetQuizId = 1) {
     isNavigatingNext = false;
 
     // Pastikan audio narasi Part 8 Bab 1 berhenti total
-    const soundV8 = document.getElementById('sound-v8');
-    if (soundV8) {
-        soundV8.pause();
-        soundV8.currentTime = 0;
-        soundV8.onended = null;
-    }
+    stopPart8SoundSafely();
     const part8Videos = document.querySelectorAll('video[id*="part8"]');
     part8Videos.forEach(v => {
         try { v.pause(); v.currentTime = 0; } catch (e) {}
     });
 
-    try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-    } catch (e) {}
+    unlockAudioContext();
+    preloadUpcomingQuiz(targetQuizId);
 
     setupQuizScene(targetQuizId);
 
@@ -460,17 +525,6 @@ if (btnBackToChapter) {
         window.__stopQuizSeamless();
     });
 }
-
-window.__triggerQuizChoiceLeft = () => {
-    if (quizState === 'WAITING_CHOICE' || quizState === 'RESULT_PLAYING') {
-        selectChoice(currentQuiz.leftChoice);
-    }
-};
-window.__triggerQuizChoiceRight = () => {
-    if (quizState === 'WAITING_CHOICE' || quizState === 'RESULT_PLAYING') {
-        selectChoice(currentQuiz.rightChoice);
-    }
-};
 
 // -----------------------------------------------------------------------------
 // Setup Quiz Scene & Media Pointers
@@ -520,9 +574,9 @@ function setupQuizScene(targetId) {
         activeVidSalah = document.getElementById(`vid-quiz${currentQuizId}-salah`);
         activeVidScore = null;
 
-        activeSoundPertanyaan = document.getElementById(`sound-quiz${currentQuizId}-pertanyaan`);
-        activeSoundBenar = document.getElementById(`sound-quiz${currentQuizId}-benar`);
-        activeSoundSalah = document.getElementById(`sound-quiz${currentQuizId}-salah`);
+        activeSoundPertanyaan = getQuizAudioPlayer(`sound-quiz${currentQuizId}-pertanyaan`);
+        activeSoundBenar = getQuizAudioPlayer(`sound-quiz${currentQuizId}-benar`);
+        activeSoundSalah = getQuizAudioPlayer(`sound-quiz${currentQuizId}-salah`);
         activeSoundScore = null;
 
         activeAframePertanyaan = document.getElementById(`quiz-pertanyaan-${currentQuizId}`);
@@ -541,7 +595,7 @@ function setupQuizScene(targetId) {
         activeSoundPertanyaan = null;
         activeSoundBenar = null;
         activeSoundSalah = null;
-        activeSoundScore = document.getElementById('sound-quiz-score');
+        activeSoundScore = getQuizAudioPlayer('sound-quiz-score');
 
         activeAframePertanyaan = null;
         activeAframeVidBenar = null;
@@ -558,22 +612,18 @@ function preloadUpcomingQuiz(nextId) {
     try {
         if (nextId === 'score' || nextId === 6 || nextId === 'final') {
             const vScore = document.getElementById('vid-quiz-score');
-            const sScore = document.getElementById('sound-quiz-score');
-            if (vScore) { vScore.preload = 'auto'; vScore.load(); }
-            if (sScore) { sScore.preload = 'auto'; sScore.load(); }
+            if (vScore && vScore.readyState < 2) { vScore.preload = 'auto'; vScore.load(); }
+            preloadQuizAudioById('sound-quiz-score');
             return;
         }
         const vBenar = document.getElementById(`vid-quiz${nextId}-benar`);
         const vSalah = document.getElementById(`vid-quiz${nextId}-salah`);
-        const sPertanyaan = document.getElementById(`sound-quiz${nextId}-pertanyaan`);
-        const sBenar = document.getElementById(`sound-quiz${nextId}-benar`);
-        const sSalah = document.getElementById(`sound-quiz${nextId}-salah`);
 
-        if (vBenar) { vBenar.preload = 'auto'; vBenar.load(); }
-        if (vSalah) { vSalah.preload = 'auto'; vSalah.load(); }
-        if (sPertanyaan) { sPertanyaan.preload = 'auto'; sPertanyaan.load(); }
-        if (sBenar) { sBenar.preload = 'auto'; sBenar.load(); }
-        if (sSalah) { sSalah.preload = 'auto'; sSalah.load(); }
+        if (vBenar && vBenar.readyState < 2) { vBenar.preload = 'auto'; vBenar.load(); }
+        if (vSalah && vSalah.readyState < 2) { vSalah.preload = 'auto'; vSalah.load(); }
+        preloadQuizAudioById(`sound-quiz${nextId}-pertanyaan`);
+        preloadQuizAudioById(`sound-quiz${nextId}-benar`);
+        preloadQuizAudioById(`sound-quiz${nextId}-salah`);
     } catch (e) {
         console.warn('⚠️ Preload next quiz warning:', e);
     }
@@ -585,10 +635,17 @@ function stopAllMedia(exceptVideos = []) {
         cancelAnimationFrame(monitorRaf);
         monitorRaf = null;
     }
+    clearCompletionMonitor();
     allVideoElements.forEach(v => {
         if (exceptVideos && exceptVideos.includes(v)) return;
         try {
             v.pause();
+        } catch (e) {}
+    });
+    quizAudioPlayerMap.forEach(player => {
+        try {
+            player.pause();
+            player.currentTime = 0;
         } catch (e) {}
     });
     allSoundElements.forEach(s => {
@@ -622,12 +679,9 @@ export function transitionToQuiz(targetQuizId, animate = true) {
     }
 
     // Pastikan tidak ada kebocoran suara Part 8 saat berganti kuis
-    const soundV8 = document.getElementById('sound-v8');
-    if (soundV8) {
-        soundV8.pause();
-        soundV8.currentTime = 0;
-        soundV8.onended = null;
-    }
+    stopPart8SoundSafely();
+    unlockAudioContext();
+    preloadUpcomingQuiz(normalizedTarget);
 
     // Identifikasi target videos yang akan di-warm up
     const targetBenar = (normalizedTarget !== 'score') ? document.getElementById(`vid-quiz${normalizedTarget}-benar`) : null;
@@ -641,17 +695,23 @@ export function transitionToQuiz(targetQuizId, animate = true) {
     // WARM UP TARGET VIDEOS IMMEDIATELY at millisecond 0 of slide-out:
     if (targetBenar) {
         targetBenar.muted = true;
-        try { targetBenar.currentTime = 0; } catch (e) {}
+        if (targetBenar.currentTime > 0) {
+            try { targetBenar.currentTime = 0; } catch (e) {}
+        }
         targetBenar.play().catch(() => {});
     }
     if (targetSalah) {
         targetSalah.muted = true;
-        try { targetSalah.currentTime = 0; } catch (e) {}
+        if (targetSalah.currentTime > 0) {
+            try { targetSalah.currentTime = 0; } catch (e) {}
+        }
         targetSalah.play().catch(() => {});
     }
     if (targetScore) {
         targetScore.muted = true;
-        try { targetScore.currentTime = 0; } catch (e) {}
+        if (targetScore.currentTime > 0) {
+            try { targetScore.currentTime = 0; } catch (e) {}
+        }
         targetScore.play().catch(() => {});
     }
 
@@ -716,14 +776,16 @@ async function executeStartQuiz() {
     console.log(`🚀 [Quiz AR] Membuka AR Session untuk ${currentQuiz.title}...`);
 
     // Prime Web Audio Context
-    try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') await audioCtx.resume();
-    } catch (e) {
-        console.warn('⚠️ Audio context unlock warning:', e);
-    }
+    unlockAudioContext();
+    preloadUpcomingQuiz(currentQuizId);
 
     // Prime all sound elements (reset dan pause agar tidak berbunyi bersamaan)
+    quizAudioPlayerMap.forEach((player) => {
+        try {
+            player.pause();
+            player.currentTime = 0;
+        } catch (e) {}
+    });
     allSoundElements.forEach((s) => {
         try {
             s.pause();
@@ -840,10 +902,14 @@ async function startQuizPlayback() {
         }
 
         if (activeSoundScore) {
-            activeSoundScore.pause();
-            activeSoundScore.currentTime = 0;
-            activeSoundScore.muted = false;
-            activeSoundScore.play().catch(e => console.error('Play soundScore error:', e));
+            try {
+                unlockAudioContext();
+                activeSoundScore.pause();
+                activeSoundScore.currentTime = 0;
+                activeSoundScore.muted = false;
+                activeSoundScore.volume = 1.0;
+                activeSoundScore.play().catch(e => console.error('Play soundScore error:', e));
+            } catch (e) {}
         }
 
         waitForFinalScoreCompletion(activeVidScore, activeSoundScore);
@@ -873,33 +939,45 @@ async function startQuizPlayback() {
     // Reset video kuis aktif
     if (activeVidBenar) {
         activeVidBenar.muted = true;
-        if (activeVidBenar.paused || activeVidBenar.currentTime > 0.5) {
+        if ((activeVidBenar.paused || activeVidBenar.currentTime > 1.2) && activeVidBenar.currentTime > 0) {
             try { activeVidBenar.currentTime = 0; } catch (e) {}
         }
     }
     if (activeVidSalah) {
         activeVidSalah.muted = true;
-        if (activeVidSalah.paused || activeVidSalah.currentTime > 0.5) {
+        if ((activeVidSalah.paused || activeVidSalah.currentTime > 1.2) && activeVidSalah.currentTime > 0) {
             try { activeVidSalah.currentTime = 0; } catch (e) {}
         }
     }
 
+    // Pastikan audio feedback kuis aktif ter-decode saat intro berlangsung
+    preloadQuizAudioById(`sound-quiz${currentQuizId}-benar`);
+    preloadQuizAudioById(`sound-quiz${currentQuizId}-salah`);
+
     // Reset audio feedback
     if (activeSoundBenar) {
-        activeSoundBenar.pause();
-        activeSoundBenar.currentTime = 0;
+        try {
+            activeSoundBenar.pause();
+            activeSoundBenar.currentTime = 0;
+        } catch (e) {}
     }
     if (activeSoundSalah) {
-        activeSoundSalah.pause();
-        activeSoundSalah.currentTime = 0;
+        try {
+            activeSoundSalah.pause();
+            activeSoundSalah.currentTime = 0;
+        } catch (e) {}
     }
 
     // Putar audio pertanyaan
     if (activeSoundPertanyaan) {
-        activeSoundPertanyaan.pause();
-        activeSoundPertanyaan.currentTime = 0;
-        activeSoundPertanyaan.muted = false;
-        activeSoundPertanyaan.play().catch(e => console.warn('⚠️ Gagal memutar audio pertanyaan:', e));
+        try {
+            unlockAudioContext();
+            activeSoundPertanyaan.pause();
+            activeSoundPertanyaan.currentTime = 0;
+            activeSoundPertanyaan.muted = false;
+            activeSoundPertanyaan.volume = 1.0;
+            activeSoundPertanyaan.play().catch(e => console.warn('⚠️ Gagal memutar audio pertanyaan:', e));
+        } catch (e) {}
     }
 
     // Putar kedua video bersamaan
@@ -1557,14 +1635,10 @@ window.addEventListener('touchend', (e) => {
 // -----------------------------------------------------------------------------
 function selectChoice(choice) {
     if (quizState !== 'WAITING_CHOICE' && quizState !== 'RESULT_PLAYING') return;
+    clearCompletionMonitor();
 
     // Pastikan sound-v8 Part 8 Bab 1 tidak memicu suara di kuis
-    const soundV8 = document.getElementById('sound-v8');
-    if (soundV8) {
-        soundV8.pause();
-        soundV8.currentTime = 0;
-        soundV8.onended = null;
-    }
+    stopPart8SoundSafely();
 
     const isBenar = (choice === 'benar');
     console.log(`✨ [Quiz AR] Kuis ${currentQuizId}: Pengguna memilih: ${choice.toUpperCase()}`);
@@ -1591,11 +1665,15 @@ function selectChoice(choice) {
 
         if (activeVidSalah) {
             activeVidSalah.pause();
-            try { activeVidSalah.currentTime = 9.25; } catch (e) {}
+            if (Math.abs(activeVidSalah.currentTime - 9.25) > 0.5) {
+                try { activeVidSalah.currentTime = 9.25; } catch (e) {}
+            }
         }
         if (activeSoundSalah) {
-            activeSoundSalah.pause();
-            activeSoundSalah.currentTime = 0;
+            try {
+                activeSoundSalah.pause();
+                activeSoundSalah.currentTime = 0;
+            } catch (e) {}
         }
 
         if (activeVidBenar) {
@@ -1612,12 +1690,7 @@ function selectChoice(choice) {
             }
         }
 
-        if (activeSoundBenar) {
-            activeSoundBenar.pause();
-            activeSoundBenar.currentTime = 0;
-            activeSoundBenar.muted = false;
-            activeSoundBenar.play().catch(e => console.error('Play sound Benar error:', e));
-        }
+        playQuizFeedbackAudio(activeSoundBenar, 'sound Benar');
 
         if (statusBar) {
             statusBar.textContent = currentQuiz.statusBenar;
@@ -1636,11 +1709,15 @@ function selectChoice(choice) {
 
         if (activeVidBenar) {
             activeVidBenar.pause();
-            try { activeVidBenar.currentTime = 9.25; } catch (e) {}
+            if (Math.abs(activeVidBenar.currentTime - 9.25) > 0.5) {
+                try { activeVidBenar.currentTime = 9.25; } catch (e) {}
+            }
         }
         if (activeSoundBenar) {
-            activeSoundBenar.pause();
-            activeSoundBenar.currentTime = 0;
+            try {
+                activeSoundBenar.pause();
+                activeSoundBenar.currentTime = 0;
+            } catch (e) {}
         }
 
         if (activeVidSalah) {
@@ -1657,12 +1734,7 @@ function selectChoice(choice) {
             }
         }
 
-        if (activeSoundSalah) {
-            activeSoundSalah.pause();
-            activeSoundSalah.currentTime = 0;
-            activeSoundSalah.muted = false;
-            activeSoundSalah.play().catch(e => console.error('Play sound Salah error:', e));
-        }
+        playQuizFeedbackAudio(activeSoundSalah, 'sound Salah');
 
         if (statusBar) {
             statusBar.textContent = currentQuiz.statusSalah;
@@ -1675,13 +1747,20 @@ function selectChoice(choice) {
 
 // Monitor penyelesaian penjelasan kuis
 function waitForQuizCompletion(videoEl, soundEl, isCorrect) {
+    clearCompletionMonitor();
     let hasEnded = false;
     let videoDone = false;
     let soundDone = false;
+    let fallbackTimer = null;
 
     const onAllDone = () => {
         if (hasEnded) return;
         hasEnded = true;
+        if (fallbackTimer) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+        }
+        completionCleanup = null;
 
         console.log(`🏁 [Quiz AR] Penjelasan Kuis ${currentQuizId} selesai (${isCorrect ? 'Benar' : 'Salah'}).`);
         if (videoEl) videoEl.pause();
@@ -1742,13 +1821,24 @@ function waitForQuizCompletion(videoEl, soundEl, isCorrect) {
         soundDone = true;
     }
 
-    setTimeout(() => {
+    fallbackTimer = setTimeout(() => {
         if (!hasEnded) {
             videoDone = true;
             soundDone = true;
             onAllDone();
         }
     }, 13000);
+
+    completionCleanup = () => {
+        hasEnded = true;
+        if (fallbackTimer) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+        }
+        if (videoEl) {
+            videoEl.removeEventListener('timeupdate', videoTimeHandler);
+        }
+    };
 }
 
 // -----------------------------------------------------------------------------

@@ -1,3 +1,147 @@
+// Shared helpers for safe video texture lifecycle and readiness guarding
+function isVideoFrameReady(img) {
+    return !!(img && img.readyState >= 2 && img.videoWidth > 0 && img.videoHeight > 0);
+}
+
+function createOptimizedVideoTexture(el) {
+    const videoTexture = new THREE.VideoTexture(el);
+    videoTexture.minFilter = THREE.LinearFilter;
+    videoTexture.magFilter = THREE.LinearFilter;
+    videoTexture.format = THREE.RGBAFormat;
+    videoTexture.generateMipmaps = false;
+    videoTexture.wrapS = THREE.ClampToEdgeWrapping;
+    videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+    videoTexture._lastVideoTime = -1;
+    return videoTexture;
+}
+
+function bindVideoReadiness(material, videoTexture, el) {
+    if (!material || !videoTexture) return;
+
+    if (typeof material._videoReadyCleanup === 'function') {
+        material._videoReadyCleanup();
+        material._videoReadyCleanup = null;
+    }
+
+    let hasFrame = isVideoFrameReady(el);
+    material._hasVideoFrame = hasFrame;
+
+    const syncReady = () => {
+        const ready = isVideoFrameReady(el);
+        if (ready) {
+            hasFrame = true;
+            material._hasVideoFrame = true;
+            if (material.uniforms && material.uniforms.uReady) {
+                material.uniforms.uReady.value = 1.0;
+            }
+            videoTexture._lastVideoTime = -1;
+            videoTexture.needsUpdate = true;
+        } else if (!hasFrame && material.uniforms && material.uniforms.uReady) {
+            material.uniforms.uReady.value = 0.0;
+        }
+    };
+
+    const onEmptied = () => {
+        if (!isVideoFrameReady(el)) {
+            hasFrame = false;
+            material._hasVideoFrame = false;
+            if (material.uniforms && material.uniforms.uReady) {
+                material.uniforms.uReady.value = 0.0;
+            }
+        }
+    };
+
+    const onTimeUpdate = () => {
+        if (material.uniforms && material.uniforms.uReady && material.uniforms.uReady.value < 0.5) {
+            syncReady();
+        }
+    };
+
+    syncReady();
+
+    if (el && typeof el.addEventListener === 'function') {
+        const events = ['loadeddata', 'canplay', 'canplaythrough', 'playing', 'seeked'];
+        events.forEach((evt) => el.addEventListener(evt, syncReady));
+        el.addEventListener('emptied', onEmptied);
+        el.addEventListener('timeupdate', onTimeUpdate);
+        material._videoReadyCleanup = () => {
+            events.forEach((evt) => el.removeEventListener(evt, syncReady));
+            el.removeEventListener('emptied', onEmptied);
+            el.removeEventListener('timeupdate', onTimeUpdate);
+        };
+    }
+
+    if (typeof videoTexture.update === 'function' && !videoTexture._uReadyWrapped) {
+        videoTexture._uReadyWrapped = true;
+        const origUpdate = videoTexture.update.bind(videoTexture);
+        videoTexture.update = function () {
+            const ready = isVideoFrameReady(el);
+            if (ready) {
+                hasFrame = true;
+                material._hasVideoFrame = true;
+                if (material.uniforms && material.uniforms.uReady) {
+                    material.uniforms.uReady.value = 1.0;
+                }
+                origUpdate();
+            } else if (!hasFrame && material.uniforms && material.uniforms.uReady) {
+                material.uniforms.uReady.value = 0.0;
+            }
+        };
+    }
+}
+
+function updateVideoShaderTexture(shaderInstance, data) {
+    if (!data || !data.src) return;
+    let el = data.src;
+    if (typeof el === 'string') {
+        el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
+    }
+    if (!el || !shaderInstance.material || !shaderInstance.material.uniforms || !shaderInstance.material.uniforms.tex) return;
+
+    const currentTex = shaderInstance.material.uniforms.tex.value;
+    if (currentTex && currentTex.image === el) {
+        if (!shaderInstance.material._videoReadyCleanup) {
+            bindVideoReadiness(shaderInstance.material, currentTex, el);
+        } else if (isVideoFrameReady(el)) {
+            shaderInstance.material._hasVideoFrame = true;
+            if (shaderInstance.material.uniforms.uReady) {
+                shaderInstance.material.uniforms.uReady.value = 1.0;
+            }
+        } else if (!shaderInstance.material._hasVideoFrame && shaderInstance.material.uniforms.uReady) {
+            shaderInstance.material.uniforms.uReady.value = 0.0;
+        }
+        return;
+    }
+
+    const videoTexture = createOptimizedVideoTexture(el);
+    if (currentTex && typeof currentTex.dispose === 'function') {
+        currentTex.dispose();
+    }
+    shaderInstance.material.uniforms.tex.value = videoTexture;
+    shaderInstance.material.map = videoTexture;
+    bindVideoReadiness(shaderInstance.material, videoTexture, el);
+    shaderInstance.material.needsUpdate = true;
+}
+
+function tickVideoShaderTexture(material) {
+    if (!material || !material.uniforms || !material.uniforms.tex || !material.uniforms.tex.value) return;
+    const t = material.uniforms.tex.value;
+    const img = t.image;
+    const ready = isVideoFrameReady(img);
+    if (ready) {
+        material._hasVideoFrame = true;
+        if (material.uniforms.uReady) {
+            material.uniforms.uReady.value = 1.0;
+        }
+        if (t._lastVideoTime !== img.currentTime) {
+            t._lastVideoTime = img.currentTime;
+            t.needsUpdate = true;
+        }
+    } else if (!material._hasVideoFrame && material.uniforms.uReady) {
+        material.uniforms.uReady.value = 0.0;
+    }
+}
+
 // CHROMAKEY Shaders - Ultra Clean
 AFRAME.registerShader('chromakey-advanced', {
     schema: { src: {type: 'map'} },
@@ -6,15 +150,12 @@ AFRAME.registerShader('chromakey-advanced', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
         this.material = new THREE.ShaderMaterial({
-            uniforms: { tex: {value: videoTexture} },
+            uniforms: {
+                tex: {value: videoTexture},
+                uReady: {value: isVideoFrameReady(el) ? 1.0 : 0.0}
+            },
             vertexShader: `
                 varying vec2 vUv;
                 void main() {
@@ -24,8 +165,13 @@ AFRAME.registerShader('chromakey-advanced', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 varying vec2 vUv;
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
                     
                     // Dominasi warna hijau terhadap merah dan biru
@@ -56,34 +202,13 @@ AFRAME.registerShader('chromakey-advanced', {
             depthWrite: false
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
     },
     update: function(data) {
-        if (data.src) {
-            let el = data.src;
-            if (typeof el === 'string') el = document.querySelector(el);
-            if (el) {
-                const videoTexture = new THREE.VideoTexture(el);
-                videoTexture.minFilter = THREE.LinearFilter;
-                videoTexture.magFilter = THREE.LinearFilter;
-                videoTexture.format = THREE.RGBAFormat;
-                videoTexture.generateMipmaps = false;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
-                if (this.material && this.material.uniforms && this.material.uniforms.tex) {
-                    this.material.uniforms.tex.value = videoTexture;
-                    this.material.map = videoTexture;
-                    this.material.needsUpdate = true;
-                }
-            }
-        }
+        updateVideoShaderTexture(this, data);
     },
     tick: function() {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 
@@ -94,15 +219,12 @@ AFRAME.registerShader('chromakey-gentle', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
         this.material = new THREE.ShaderMaterial({
-            uniforms: { tex: {value: videoTexture} },
+            uniforms: {
+                tex: {value: videoTexture},
+                uReady: {value: isVideoFrameReady(el) ? 1.0 : 0.0}
+            },
             vertexShader: `
                 varying vec2 vUv;
                 void main() {
@@ -112,8 +234,13 @@ AFRAME.registerShader('chromakey-gentle', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 varying vec2 vUv;
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
                     float maxRB = max(color.r, color.b);
                     float greenDiff = color.g - maxRB;
@@ -139,34 +266,13 @@ AFRAME.registerShader('chromakey-gentle', {
             depthWrite: false
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
     },
     update: function(data) {
-        if (data.src) {
-            let el = data.src;
-            if (typeof el === 'string') el = document.querySelector(el);
-            if (el) {
-                const videoTexture = new THREE.VideoTexture(el);
-                videoTexture.minFilter = THREE.LinearFilter;
-                videoTexture.magFilter = THREE.LinearFilter;
-                videoTexture.format = THREE.RGBAFormat;
-                videoTexture.generateMipmaps = false;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
-                if (this.material && this.material.uniforms && this.material.uniforms.tex) {
-                    this.material.uniforms.tex.value = videoTexture;
-                    this.material.map = videoTexture;
-                    this.material.needsUpdate = true;
-                }
-            }
-        }
+        updateVideoShaderTexture(this, data);
     },
     tick: function() {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 
@@ -177,16 +283,11 @@ AFRAME.registerShader('chromakey-bubble', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
         this.material = new THREE.ShaderMaterial({
             uniforms: { 
                 tex: {value: videoTexture},
+                uReady: {value: isVideoFrameReady(el) ? 1.0 : 0.0},
                 brightness: {value: 1.3}
             },
             vertexShader: `
@@ -198,9 +299,14 @@ AFRAME.registerShader('chromakey-bubble', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 uniform float brightness;
                 varying vec2 vUv;
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
                     float maxRB = max(color.r, color.b);
                     float greenDominance = color.g - maxRB;
@@ -232,34 +338,13 @@ AFRAME.registerShader('chromakey-bubble', {
             blending: THREE.NormalBlending
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
     },
     update: function(data) {
-        if (data.src) {
-            let el = data.src;
-            if (typeof el === 'string') el = document.querySelector(el);
-            if (el) {
-                const videoTexture = new THREE.VideoTexture(el);
-                videoTexture.minFilter = THREE.LinearFilter;
-                videoTexture.magFilter = THREE.LinearFilter;
-                videoTexture.format = THREE.RGBAFormat;
-                videoTexture.generateMipmaps = false;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
-                if (this.material && this.material.uniforms && this.material.uniforms.tex) {
-                    this.material.uniforms.tex.value = videoTexture;
-                    this.material.map = videoTexture;
-                    this.material.needsUpdate = true;
-                }
-            }
-        }
+        updateVideoShaderTexture(this, data);
     },
     tick: function() {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 
@@ -359,16 +444,13 @@ AFRAME.registerShader('blackkey-advanced', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
         
         this.material = new THREE.ShaderMaterial({
-            uniforms: { tex: {value: videoTexture} },
+            uniforms: {
+                tex: {value: videoTexture},
+                uReady: {value: isVideoFrameReady(el) ? 1.0 : 0.0}
+            },
             vertexShader: `
                 varying vec2 vUv;
                 void main() {
@@ -378,8 +460,13 @@ AFRAME.registerShader('blackkey-advanced', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 varying vec2 vUv;
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
                     
                     // Cari nilai warna paling terang dari RGB (Mencari tingkat kecerahan/Luminance)
@@ -410,14 +497,13 @@ AFRAME.registerShader('blackkey-advanced', {
             depthWrite: false
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
+    },
+    update: function(data) {
+        updateVideoShaderTexture(this, data);
     },
     tick: function() {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 
@@ -591,16 +677,13 @@ AFRAME.registerShader('chromakey-magenta', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
 
         this.material = new THREE.ShaderMaterial({
-            uniforms: { tex: {value: videoTexture} },
+            uniforms: {
+                tex: {value: videoTexture},
+                uReady: {value: isVideoFrameReady(el) ? 1.0 : 0.0}
+            },
             vertexShader: `
                 varying vec2 vUv;
                 void main() {
@@ -610,9 +693,14 @@ AFRAME.registerShader('chromakey-magenta', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 varying vec2 vUv;
 
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
 
                     // Deteksi warna Magenta/Ungu (#B200B8 & #D201D9):
@@ -666,34 +754,13 @@ AFRAME.registerShader('chromakey-magenta', {
             blending: THREE.NormalBlending
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
     },
     update: function(data) {
-        if (data.src) {
-            let el = data.src;
-            if (typeof el === 'string') el = document.querySelector(el);
-            if (el) {
-                const videoTexture = new THREE.VideoTexture(el);
-                videoTexture.minFilter = THREE.LinearFilter;
-                videoTexture.magFilter = THREE.LinearFilter;
-                videoTexture.format = THREE.RGBAFormat;
-                videoTexture.generateMipmaps = false;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
-                if (this.material && this.material.uniforms && this.material.uniforms.tex) {
-                    this.material.uniforms.tex.value = videoTexture;
-                    this.material.map = videoTexture;
-                    this.material.needsUpdate = true;
-                }
-            }
-        }
+        updateVideoShaderTexture(this, data);
     },
     tick: function() {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 
@@ -705,16 +772,13 @@ AFRAME.registerShader('chromakey-neon', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
 
         this.material = new THREE.ShaderMaterial({
-            uniforms: { tex: {value: videoTexture} },
+            uniforms: {
+                tex: {value: videoTexture},
+                uReady: {value: isVideoFrameReady(el) ? 1.0 : 0.0}
+            },
             vertexShader: `
                 varying vec2 vUv;
                 void main() {
@@ -724,9 +788,14 @@ AFRAME.registerShader('chromakey-neon', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 varying vec2 vUv;
 
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
 
                     // Deteksi warna Neon Lime/Yellow-Green (#C6F439 / #CFF35E):
@@ -766,34 +835,13 @@ AFRAME.registerShader('chromakey-neon', {
             blending: THREE.NormalBlending
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
     },
     update: function(data) {
-        if (data.src) {
-            let el = data.src;
-            if (typeof el === 'string') el = document.querySelector(el);
-            if (el) {
-                const videoTexture = new THREE.VideoTexture(el);
-                videoTexture.minFilter = THREE.LinearFilter;
-                videoTexture.magFilter = THREE.LinearFilter;
-                videoTexture.format = THREE.RGBAFormat;
-                videoTexture.generateMipmaps = false;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
-                if (this.material && this.material.uniforms && this.material.uniforms.tex) {
-                    this.material.uniforms.tex.value = videoTexture;
-                    this.material.map = videoTexture;
-                    this.material.needsUpdate = true;
-                }
-            }
-        }
+        updateVideoShaderTexture(this, data);
     },
     tick: function() {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 
@@ -805,16 +853,13 @@ AFRAME.registerShader('chromakey-score', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
 
         this.material = new THREE.ShaderMaterial({
-            uniforms: { tex: {value: videoTexture} },
+            uniforms: {
+                tex: {value: videoTexture},
+                uReady: {value: isVideoFrameReady(el) ? 1.0 : 0.0}
+            },
             vertexShader: `
                 varying vec2 vUv;
                 void main() {
@@ -824,9 +869,14 @@ AFRAME.registerShader('chromakey-score', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 varying vec2 vUv;
 
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
 
                     // Target background color lavender/lilac: #B38BDD (RGB: 179/255, 139/255, 221/255)
@@ -866,34 +916,13 @@ AFRAME.registerShader('chromakey-score', {
             blending: THREE.NormalBlending
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
     },
     update: function(data) {
-        if (data.src) {
-            let el = data.src;
-            if (typeof el === 'string') el = document.querySelector(el);
-            if (el) {
-                const videoTexture = new THREE.VideoTexture(el);
-                videoTexture.minFilter = THREE.LinearFilter;
-                videoTexture.magFilter = THREE.LinearFilter;
-                videoTexture.format = THREE.RGBAFormat;
-                videoTexture.generateMipmaps = false;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
-                if (this.material && this.material.uniforms && this.material.uniforms.tex) {
-                    this.material.uniforms.tex.value = videoTexture;
-                    this.material.map = videoTexture;
-                    this.material.needsUpdate = true;
-                }
-            }
-        }
+        updateVideoShaderTexture(this, data);
     },
     tick: function() {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 

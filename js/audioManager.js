@@ -178,8 +178,10 @@ export class WebAudioPlayer {
         this._muted = false;
         this._volume = 1.0;
         this._buffer = null;
+        this._playToken = 0;
         this.onended = null;
         this._endedListeners = new Set();
+        this._onceWrappers = new Map();
 
         activePlayers.add(this);
 
@@ -326,6 +328,7 @@ export class WebAudioPlayer {
     }
 
     async play() {
+        const token = ++this._playToken;
         unlockAudioContext();
         const ctx = getAudioContext();
 
@@ -333,6 +336,9 @@ export class WebAudioPlayer {
         if (ctx) {
             try {
                 const buffer = await this._getBuffer();
+                if (this._playToken !== token) {
+                    return Promise.resolve();
+                }
                 if (buffer) {
                     this._startSource(this._pauseOffset);
                     return Promise.resolve();
@@ -340,6 +346,10 @@ export class WebAudioPlayer {
             } catch (e) {
                 console.warn('⚠️ [AudioManager] Web Audio play failed, falling back to HTMLAudioElement:', e);
             }
+        }
+
+        if (this._playToken !== token) {
+            return Promise.resolve();
         }
 
         // 2. Fallback ke elemen HTML5 <audio> jika Web Audio buffer belum siap atau gagal
@@ -358,6 +368,7 @@ export class WebAudioPlayer {
     }
 
     pause() {
+        this._playToken++;
         if (this._isPlaying) {
             const ctx = getAudioContext();
             if (ctx) {
@@ -372,21 +383,41 @@ export class WebAudioPlayer {
         }
     }
 
-    addEventListener(event, listener) {
+    addEventListener(event, listener, options) {
+        const isOnce = options === true || (options && options.once);
         if (event === 'ended') {
-            this._endedListeners.add(listener);
+            if (isOnce) {
+                const existing = this._onceWrappers.get(listener);
+                if (existing) {
+                    this._endedListeners.delete(existing);
+                }
+                const wrapper = () => {
+                    this._endedListeners.delete(wrapper);
+                    this._onceWrappers.delete(listener);
+                    listener();
+                };
+                this._onceWrappers.set(listener, wrapper);
+                this._endedListeners.add(wrapper);
+            } else {
+                this._endedListeners.add(listener);
+            }
         }
         if (this.element) {
-            this.element.addEventListener(event, listener);
+            this.element.addEventListener(event, listener, options);
         }
     }
 
-    removeEventListener(event, listener) {
+    removeEventListener(event, listener, options) {
         if (event === 'ended') {
             this._endedListeners.delete(listener);
+            const wrapper = this._onceWrappers.get(listener);
+            if (wrapper) {
+                this._endedListeners.delete(wrapper);
+                this._onceWrappers.delete(listener);
+            }
         }
         if (this.element) {
-            this.element.removeEventListener(event, listener);
+            this.element.removeEventListener(event, listener, options);
         }
     }
 }

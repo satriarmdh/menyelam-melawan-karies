@@ -1,10 +1,92 @@
 import { state, dom, videos } from '../state.js';
 import { fadeInContainer, fadeOutContainer, fadeAudioIn, hideAllContainersExcept, isContainerVisible } from '../utils.js';
-import { ensurePartLoaded } from '../loader.js';
+import { ensurePartLoaded, unloadPartVideos } from '../loader.js';
+import { unlockAudioContext, preloadAudio } from '../../audioManager.js';
 
 let isPlayButtonActive = false;
 let isNavigatingQuiz = false;
 let part8SafetyTimer = null;
+
+function waitForVideoFrameReady(video, timeoutMs = 2500) {
+    if (!video || (video.readyState >= 2 && video.videoWidth > 0)) {
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            video.removeEventListener('loadeddata', onReady);
+            video.removeEventListener('canplay', onReady);
+            video.removeEventListener('playing', onReady);
+            video.removeEventListener('error', done);
+            resolve();
+        };
+        const onReady = () => {
+            if (video.readyState >= 2 && video.videoWidth > 0) {
+                done();
+            }
+        };
+        const timer = setTimeout(done, timeoutMs);
+        video.addEventListener('loadeddata', onReady);
+        video.addEventListener('canplay', onReady);
+        video.addEventListener('playing', onReady);
+        video.addEventListener('error', done, { once: true });
+    });
+}
+
+function refreshPart8Textures() {
+    if (!dom.containerPart8) return;
+    const aVids = dom.containerPart8.querySelectorAll('a-video');
+    aVids.forEach((av) => {
+        const m = av && av.components && av.components.material && av.components.material.material;
+        if (!m) return;
+        if (m.uniforms && m.uniforms.tex && m.uniforms.tex.value) {
+            const t = m.uniforms.tex.value;
+            const img = t.image;
+            const ready = !!(img && img.readyState >= 2 && img.videoWidth > 0 && img.videoHeight > 0);
+            if (m.uniforms.uReady) {
+                m.uniforms.uReady.value = ready ? 1.0 : 0.0;
+            }
+            if (ready) {
+                t._lastVideoTime = -1;
+                t.needsUpdate = true;
+            }
+        }
+        if (m.map && m.map.image && m.map.image.readyState >= 2 && m.map.image.videoWidth > 0) {
+            m.map.needsUpdate = true;
+        }
+    });
+}
+
+function preloadQuiz1Assets() {
+    try {
+        const q1Benar = document.getElementById('vid-quiz1-benar');
+        const q1Salah = document.getElementById('vid-quiz1-salah');
+        if (q1Benar && q1Benar.readyState < 2) {
+            q1Benar.preload = 'auto';
+            q1Benar.load();
+        }
+        if (q1Salah && q1Salah.readyState < 2) {
+            q1Salah.preload = 'auto';
+            q1Salah.load();
+        }
+
+        const quiz1AudioIds = [
+            'sound-quiz1-pertanyaan',
+            'sound-quiz1-benar',
+            'sound-quiz1-salah'
+        ];
+        quiz1AudioIds.forEach((id) => {
+            const audioEl = document.getElementById(id);
+            if (audioEl) {
+                const src = audioEl.getAttribute('src') || audioEl.src;
+                if (src) preloadAudio(src);
+            }
+        });
+    } catch (e) {}
+}
 
 // Guard permanen agar soundV8 TIDAK BISA diputar jika bukan Part 8 aktif (cegah kebocoran di awal loading & kuis)
 if (dom.soundV8 && !dom.soundV8._guardInstalled) {
@@ -129,6 +211,9 @@ export function handleNavigateToQuiz() {
             v.currentTime = 0;
         }
     });
+    for (let p = 1; p <= 7; p++) {
+        unloadPartVideos(p);
+    }
 
     state.isMarkerLocked = false;
     state.lockedMarker = null;
@@ -139,30 +224,25 @@ export function handleNavigateToQuiz() {
         dom.statusBar.onclick = null;
     }
 
-    // Warm up Quiz 1 video & audio decoding IMMEDIATELY so textures are ready during slide-out
+    // Unlock WebAudio & preload all Quiz 1 media during user gesture
     try {
+        unlockAudioContext();
+        preloadQuiz1Assets();
         const q1Benar = document.getElementById('vid-quiz1-benar');
         const q1Salah = document.getElementById('vid-quiz1-salah');
-        const q1Sound = document.getElementById('sound-quiz1-pertanyaan');
         if (q1Benar) {
             q1Benar.muted = true;
-            try { q1Benar.currentTime = 0; } catch (e) {}
+            if (q1Benar.currentTime > 0) {
+                try { q1Benar.currentTime = 0; } catch (e) {}
+            }
             q1Benar.play().catch(() => {});
         }
         if (q1Salah) {
             q1Salah.muted = true;
-            try { q1Salah.currentTime = 0; } catch (e) {}
-            q1Salah.play().catch(() => {});
-        }
-        if (q1Sound) {
-            q1Sound.muted = false;
-            q1Sound.volume = 1.0;
-            const p = q1Sound.play();
-            if (p !== undefined) {
-                p.then(() => {}).catch(() => {
-                    try { q1Sound.load(); } catch (err) {}
-                });
+            if (q1Salah.currentTime > 0) {
+                try { q1Salah.currentTime = 0; } catch (e) {}
             }
+            q1Salah.play().catch(() => {});
         }
     } catch (err) {
         console.warn('⚠️ Quiz 1 warm up warning:', err);
@@ -308,38 +388,42 @@ async function startPart8Videos() {
 
     videos.part8.forEach((v, idx) => { 
         if (v) {
+            v.muted = true;
             v.pause(); 
-            v.currentTime = 0; 
+            if (v.currentTime > 0) {
+                try { v.currentTime = 0; } catch (e) {}
+            }
             console.log(`   [${idx + 1}/${videos.part8.length}] Resetting: #${v.id} (src: ${v.src})`);
         } else {
             console.warn(`   ⚠️ [${idx + 1}/${videos.part8.length}] Elemen video bernilai NULL! Cek ID di HTML.`);
         }
     });
+
+    // Pastikan seluruh video Part 8 sudah memiliki frame pertama sebelum container ditampilkan
+    await Promise.all(videos.part8.map(v => waitForVideoFrameReady(v, 2500)));
     
-    const playPromises = videos.part8.map(async (v, idx) => {
+    const playPromises = videos.part8.map(async (v) => {
         if (!v) return;
         try {
+            v.muted = true;
             await v.play();
             console.log(`   ▶️ [Part 8 Video OK] #${v.id} sedang berjalan (durasi: ${v.duration ? v.duration.toFixed(2) + 's' : 'loading...'})`);
         } catch (e) {
             console.error(`   ❌ [Part 8 Video ERROR] Gagal memutar #${v.id}:`, e);
         }
     });
-    await Promise.all(playPromises);
+    await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 1500))]);
     console.log('📹 [Part 8] Seluruh video Part 8 telah dimulai.');
 
-    // Preload Quiz 1 media di background saat Part 8 sedang ditonton
+    // Tunggu 2 frame render dan paksa refresh tekstur GPU sebelum container Part 8 dimunculkan
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    refreshPart8Textures();
+
+    // Preload Quiz 1 media (video + pertanyaan/benar/salah audio) setelah Part 8 stabil berjalan
     setTimeout(() => {
-        try {
-            const q1Benar = document.getElementById('vid-quiz1-benar');
-            const q1Salah = document.getElementById('vid-quiz1-salah');
-            const q1Sound = document.getElementById('sound-quiz1-pertanyaan');
-            if (q1Benar) { q1Benar.preload = 'auto'; q1Benar.load(); }
-            if (q1Salah) { q1Salah.preload = 'auto'; q1Salah.load(); }
-            if (q1Sound) { q1Sound.preload = 'auto'; q1Sound.load(); }
-            console.log('📦 [Part 8] Preloaded Quiz 1 assets in background.');
-        } catch (e) {}
-    }, 200);
+        preloadQuiz1Assets();
+        console.log('📦 [Part 8] Preloaded Quiz 1 video & audio assets in background.');
+    }, 1200);
     
     // SINKRONISASI TOMBOL PLAY 3D & FREEZE FRAME
     videos.part8.forEach(v => {
@@ -347,6 +431,9 @@ async function startPart8Videos() {
         
         // Cek video kerang untuk sinkronisasi kemunculan tombol play 3D di detik 2.7s saat mutiara mencapai ukuran penuh
         if (v.id === 'vid-kerang-part8-v1') {
+            if (v._part8KerangHandler) {
+                v.removeEventListener('timeupdate', v._part8KerangHandler);
+            }
             const kerangTimeHandler = function () {
                 if (this.currentTime >= 2.7 && !isPlayButtonActive && !isNavigatingQuiz) {
                     console.log('✨ [Part 8] Detik 2.7s: Mutiara kerang mencapai ukuran penuh di video! Memunculkan tombol Play 3D...');
@@ -354,19 +441,24 @@ async function startPart8Videos() {
                     this.removeEventListener('timeupdate', kerangTimeHandler);
                 }
             };
+            v._part8KerangHandler = kerangTimeHandler;
             v.addEventListener('timeupdate', kerangTimeHandler);
         }
 
-        v.addEventListener('timeupdate', function preventBlackScreen() {
+        if (v._part8FreezeHandler) {
+            v.removeEventListener('timeupdate', v._part8FreezeHandler);
+        }
+        const freezeHandler = function () {
             if (this.duration && (this.duration - this.currentTime <= 0.5)) {
                 this.pause();
                 console.log(`⏸️ [Part 8 Freeze Frame] #${this.id} di-freeze pada detik ${this.currentTime.toFixed(2)}s`);
-                this.removeEventListener('timeupdate', preventBlackScreen);
+                this.removeEventListener('timeupdate', freezeHandler);
             }
-        });
+        };
+        v._part8FreezeHandler = freezeHandler;
+        v.addEventListener('timeupdate', freezeHandler);
     });
     
-    await new Promise(r => setTimeout(r, 150));
     if (dom.containerPart8 && !wasVisible) fadeInContainer(dom.containerPart8, 400);
     else if (dom.containerPart8) dom.containerPart8.setAttribute('visible', true);
     
