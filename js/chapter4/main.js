@@ -1,5 +1,5 @@
 import { state, dom, allVideos, videos } from './state.js';
-import { preloadPart, ensurePartLoaded } from './loader.js';
+import { preloadPart, ensurePartLoaded, unloadPartVideos } from './loader.js';
 import { unlockAudioContext, stopAllWebAudio } from '../audioManager.js';
 
 import { playPart1, initPart1 } from './parts/part1.js';
@@ -397,6 +397,15 @@ window.addEventListener('pageshow', (event) => {
 export function jumpToPart(partNumber) {
     if (partNumber < 1 || partNumber > 8) return;
     console.log(`🧪 [Test] Langsung melompat ke Chapter 4 Part ${partNumber}...`);
+
+    state.hasStarted = true;
+    state.audioEnabled = true;
+    state.cameraReady = true;
+    unlockAudioContext();
+
+    for (let i = 1; i <= 8; i++) {
+        if (i !== partNumber) unloadPartVideos(i);
+    }
 
     ensurePartLoaded(partNumber);
     if (partNumber < 8) preloadPart(partNumber + 1);

@@ -110,7 +110,6 @@ export const videos = {
     ].filter(Boolean),
     part8: [
         document.getElementById('vid-part8-background'),
-        document.getElementById('vid-part8-papan'),
         document.getElementById('vid-part8-mascot'),
         document.getElementById('vid-part8-teks')
     ].filter(Boolean)

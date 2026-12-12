@@ -66,7 +66,6 @@ export const PART_CONFIG = {
     8: {
         videos: [
             { id: 'vid-part8-background', localSrc: './compressed_ultra-videos/chapter4/part8/BACKGROUND-1.mp4' },
-            { id: 'vid-part8-papan', localSrc: './compressed_ultra-videos/chapter4/part8/PAPAN-2.mp4' },
             { id: 'vid-part8-mascot', localSrc: './compressed_ultra-videos/chapter4/part8/MASCOT-4.mp4' },
             { id: 'vid-part8-teks', localSrc: './compressed_ultra-videos/chapter4/part8/TEKS-3.mp4' }
         ],
@@ -136,6 +135,24 @@ export function ensurePartLoaded(partNum) {
 }
 
 /**
+ * Melepas penuh decoder hardware & buffer memori video untuk part yang sudah lewat
+ */
+export function unloadPartVideos(partNum) {
+    if (!videos['part' + partNum]) return;
+    videos['part' + partNum].forEach(v => {
+        if (!v) return;
+        try {
+            v.pause();
+            if (v.getAttribute('src') || v.src) {
+                v.removeAttribute('src');
+                v.load();
+            }
+        } catch (e) { }
+    });
+    loadedParts.delete(partNum);
+}
+
+/**
  * Menghentikan dan mengosongkan decoder video dari part yang sudah selesai
  */
 export function releasePartVideos(partNum) {
@@ -148,6 +165,9 @@ export function releasePartVideos(partNum) {
                 } catch (e) { }
             }
         });
+    }
+    if (partNum > 1) {
+        unloadPartVideos(partNum - 1);
     }
 }
 

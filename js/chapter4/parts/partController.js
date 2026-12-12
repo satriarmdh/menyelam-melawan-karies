@@ -1,6 +1,6 @@
 import { state, dom, videos } from '../state.js';
-import { fadeInContainer, fadeOutContainer, fadeAudioOut, hideAllContainersExcept, isContainerVisible } from '../utils.js';
-import { ensurePartLoaded, preloadPart, releasePartVideos } from '../loader.js';
+import { fadeInContainer, fadeOutContainer, fadeAudioOut, hideAllContainersExcept, isContainerVisible, waitForVideoFrameReady, refreshContainerVideoTextures } from '../utils.js';
+import { ensurePartLoaded, preloadPart, releasePartVideos, unloadPartVideos } from '../loader.js';
 
 /**
  * Factory controller bersama untuk Part 1 s/d Part 7 Chapter 4
@@ -36,38 +36,40 @@ export function createStandardPart(partNum) {
             }
         });
 
-        if (containerEl && !wasVisible) fadeInContainer(containerEl, 300);
-        else if (containerEl) containerEl.setAttribute('visible', true);
+        for (let prev = 1; prev < partNum; prev++) {
+            unloadPartVideos(prev);
+        }
+
+        await Promise.all(partVideos.map(v => waitForVideoFrameReady(v, 2500)));
 
         const playPromises = partVideos.map(v => {
             if (!v) return Promise.resolve();
             v.muted = true;
             return v.play().catch(e => console.error(`❌ [Part ${partNum}] Video play error:`, e));
         });
-        await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 600))]);
+        await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 1200))]);
 
-        // Refresh binding tekstur WebGL shader agar langsung menampilkan frame video
-        if (containerEl) {
-            containerEl.querySelectorAll('a-video').forEach(av => {
-                if (av && av.components && av.components.material && av.components.material.material) {
-                    const m = av.components.material.material;
-                    if (m.uniforms && m.uniforms.tex && m.uniforms.tex.value) {
-                        m.uniforms.tex.value.needsUpdate = true;
-                    }
-                    if (m.map) m.map.needsUpdate = true;
-                }
-            });
-        }
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        refreshContainerVideoTextures(containerEl);
+
+        if (containerEl && !wasVisible) fadeInContainer(containerEl, 300);
+        else if (containerEl) containerEl.setAttribute('visible', true);
+
+        setTimeout(() => preloadPart(nextPart), 1200);
 
         // Freeze frame 0.5s sebelum EOF agar tidak black screen saat menunggu audio berakhir
         partVideos.forEach(v => {
             if (!v) return;
+            if (v._ch4FreezeHandler) {
+                v.removeEventListener('timeupdate', v._ch4FreezeHandler);
+            }
             const preventBlackScreen = function () {
                 if (this.duration && this.currentTime > 1.0 && (this.duration - this.currentTime <= 0.5)) {
                     this.pause();
                     this.removeEventListener('timeupdate', preventBlackScreen);
                 }
             };
+            v._ch4FreezeHandler = preventBlackScreen;
             v.addEventListener('timeupdate', preventBlackScreen);
         });
 
@@ -152,7 +154,6 @@ export function createStandardPart(partNum) {
         }
 
         ensurePartLoaded(partNum);
-        preloadPart(nextPart);
 
         state.isMarkerLocked = true;
         state.lockedMarker = partNum;

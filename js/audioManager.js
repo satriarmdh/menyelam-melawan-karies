@@ -335,11 +335,23 @@ export class WebAudioPlayer {
         // 1. Coba putar dengan Web Audio API (Kebal pemblokiran autoplay di iOS)
         if (ctx) {
             try {
+                const resumePromise = ctx.state !== 'running'
+                    ? ctx.resume().catch(() => {})
+                    : Promise.resolve();
                 const buffer = await this._getBuffer();
                 if (this._playToken !== token) {
                     return Promise.resolve();
                 }
-                if (buffer) {
+                if (ctx.state !== 'running') {
+                    await Promise.race([
+                        resumePromise,
+                        new Promise((r) => setTimeout(r, 400))
+                    ]);
+                }
+                if (this._playToken !== token) {
+                    return Promise.resolve();
+                }
+                if (buffer && ctx.state === 'running') {
                     this._startSource(this._pauseOffset);
                     return Promise.resolve();
                 }
@@ -352,7 +364,7 @@ export class WebAudioPlayer {
             return Promise.resolve();
         }
 
-        // 2. Fallback ke elemen HTML5 <audio> jika Web Audio buffer belum siap atau gagal
+        // 2. Fallback ke elemen HTML5 <audio> jika Web Audio buffer belum siap, ctx masih suspended, atau gagal
         if (this.element) {
             try {
                 this.element.currentTime = this._pauseOffset;

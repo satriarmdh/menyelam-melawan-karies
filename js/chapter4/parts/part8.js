@@ -1,6 +1,7 @@
 import { state, dom, videos } from '../state.js';
-import { fadeInContainer, fadeOutContainer, fadeAudioOut, hideAllContainersExcept, isContainerVisible } from '../utils.js';
-import { ensurePartLoaded } from '../loader.js';
+import { fadeInContainer, fadeOutContainer, fadeAudioOut, hideAllContainersExcept, isContainerVisible, waitForVideoFrameReady, refreshContainerVideoTextures } from '../utils.js';
+import { ensurePartLoaded, unloadPartVideos } from '../loader.js';
+import { loadAudioBuffer, preloadAudio, unlockAudioContext } from '../../audioManager.js';
 
 let isPlayButtonActive = false;
 let isNavigatingQuiz = false;
@@ -145,11 +146,17 @@ export function handleNavigateToQuiz() {
 
     // Warm up Quiz 1 video & audio decoding immediately
     try {
+        unlockAudioContext();
         const q1Benar = document.getElementById('vid-quiz1-benar');
         const q1Salah = document.getElementById('vid-quiz1-salah');
         const q1Sound = document.getElementById('sound-quiz1-pertanyaan');
         const q1SoundBenar = document.getElementById('sound-quiz1-benar');
         const q1SoundSalah = document.getElementById('sound-quiz1-salah');
+        [q1Sound, q1SoundBenar, q1SoundSalah].forEach(el => {
+            if (!el) return;
+            const src = el.getAttribute('src') || el.src;
+            if (src) preloadAudio(src);
+        });
         if (q1SoundBenar) { q1SoundBenar.preload = 'auto'; q1SoundBenar.load(); }
         if (q1SoundSalah) { q1SoundSalah.preload = 'auto'; q1SoundSalah.load(); }
         if (q1Benar) {
@@ -315,6 +322,10 @@ async function startPart8Videos() {
 
     hidePlayPart8Button();
 
+    for (let prev = 1; prev <= 7; prev++) {
+        unloadPartVideos(prev);
+    }
+
     videos.part8.forEach((v) => {
         if (v) {
             v.muted = true;
@@ -322,6 +333,18 @@ async function startPart8Videos() {
             v.currentTime = 0;
         }
     });
+
+    const audioReadyPromise = (dom.soundV8 && dom.soundV8.src)
+        ? Promise.race([
+            loadAudioBuffer(dom.soundV8.src).catch(() => null),
+            new Promise(r => setTimeout(r, 1500))
+        ])
+        : Promise.resolve();
+
+    await Promise.all([
+        ...videos.part8.map(v => waitForVideoFrameReady(v, 2500)),
+        audioReadyPromise
+    ]);
 
     const playPromises = videos.part8.map(async (v) => {
         if (!v) return;
@@ -332,54 +355,35 @@ async function startPart8Videos() {
             console.error(`   ❌ [Part 8 Video ERROR] Gagal memutar #${v.id}:`, e);
         }
     });
-    await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 600))]);
+    await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 1200))]);
     console.log('📹 [Part 8] Seluruh video Part 8 telah dimulai.');
 
-    // Refresh WebGL textures
-    if (dom.containerPart8) {
-        dom.containerPart8.querySelectorAll('a-video').forEach(av => {
-            if (av && av.components && av.components.material && av.components.material.material) {
-                const m = av.components.material.material;
-                if (m.uniforms && m.uniforms.tex && m.uniforms.tex.value) {
-                    m.uniforms.tex.value.needsUpdate = true;
-                }
-                if (m.map) m.map.needsUpdate = true;
-            }
-        });
-    }
-
-    // Preload Quiz 1 media in background while Part 8 plays
-    setTimeout(() => {
-        try {
-            const q1Benar = document.getElementById('vid-quiz1-benar');
-            const q1Salah = document.getElementById('vid-quiz1-salah');
-            const q1Sound = document.getElementById('sound-quiz1-pertanyaan');
-            const q1SoundBenar = document.getElementById('sound-quiz1-benar');
-            const q1SoundSalah = document.getElementById('sound-quiz1-salah');
-            if (q1Benar) { q1Benar.preload = 'auto'; q1Benar.load(); }
-            if (q1Salah) { q1Salah.preload = 'auto'; q1Salah.load(); }
-            if (q1Sound) { q1Sound.preload = 'auto'; q1Sound.load(); }
-            if (q1SoundBenar) { q1SoundBenar.preload = 'auto'; q1SoundBenar.load(); }
-            if (q1SoundSalah) { q1SoundSalah.preload = 'auto'; q1SoundSalah.load(); }
-            console.log('📦 [Part 8] Preloaded Quiz 1 assets in background.');
-        } catch (e) {}
-    }, 200);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    refreshContainerVideoTextures(dom.containerPart8);
 
     // Freeze frame pada frame terakhir
     videos.part8.forEach(v => {
         if (!v) return;
-        v.addEventListener('timeupdate', function preventBlackScreen() {
+        if (v._ch4FreezeHandler) {
+            v.removeEventListener('timeupdate', v._ch4FreezeHandler);
+        }
+        const preventBlackScreen = function () {
             if (this.duration && this.currentTime > 1.0 && (this.duration - this.currentTime <= 0.5)) {
                 this.pause();
                 console.log(`⏸️ [Part 8 Freeze Frame] #${this.id} di-freeze pada detik ${this.currentTime.toFixed(2)}s`);
                 this.removeEventListener('timeupdate', preventBlackScreen);
             }
-        });
+        };
+        v._ch4FreezeHandler = preventBlackScreen;
+        v.addEventListener('timeupdate', preventBlackScreen);
     });
 
-    // Sinkronisasi tombol Play saat ikon putih muncul pada PAPAN-2.mp4 / MASCOT-4.mp4 di detik ke-8.0
-    const vidSync = document.getElementById('vid-part8-papan') || document.getElementById('vid-part8-mascot');
+    // Sinkronisasi tombol Play saat ikon putih muncul pada MASCOT-4.mp4 di detik ke-8.0
+    const vidSync = document.getElementById('vid-part8-mascot');
     if (vidSync) {
+        if (vidSync._ch4SyncHandler) {
+            vidSync.removeEventListener('timeupdate', vidSync._ch4SyncHandler);
+        }
         const syncButtonOnAppear = function () {
             if (vidSync.currentTime >= 8.0 && !isPlayButtonActive && state.currentPart === 8 && state.isPlaying) {
                 console.log(`🎬 [Part 8] Ikon Play muncul di papan (${vidSync.currentTime.toFixed(2)}s) -> Memicu tombol Play 3D!`);
@@ -387,6 +391,7 @@ async function startPart8Videos() {
                 vidSync.removeEventListener('timeupdate', syncButtonOnAppear);
             }
         };
+        vidSync._ch4SyncHandler = syncButtonOnAppear;
         vidSync.addEventListener('timeupdate', syncButtonOnAppear);
     }
 
@@ -444,6 +449,7 @@ async function startPart8Videos() {
                     console.warn('⚠️ [Part 8] Audio play deferred:', err);
                     const resumeAudio = () => {
                         if (state.currentPart === 8 && !state.part8Finished) {
+                            unlockAudioContext();
                             dom.soundV8.muted = false;
                             dom.soundV8.volume = 1.0;
                             dom.soundV8.play().catch(() => {});
@@ -459,6 +465,25 @@ async function startPart8Videos() {
     } catch (e) {
         console.warn('⚠️ [Part 8] Audio error:', e);
     }
+
+    // Tunda preload aset Quiz 1 sampai setelah audio Part 8 mulai agar tidak berebut bandwidth & decoder
+    setTimeout(() => {
+        if (state.currentPart !== 8 || window.__quizActiveSeamless) return;
+        try {
+            const q1Benar = document.getElementById('vid-quiz1-benar');
+            const q1Salah = document.getElementById('vid-quiz1-salah');
+            if (q1Benar) { q1Benar.preload = 'auto'; q1Benar.load(); }
+            if (q1Salah) { q1Salah.preload = 'auto'; q1Salah.load(); }
+            ['sound-quiz1-pertanyaan', 'sound-quiz1-benar', 'sound-quiz1-salah'].forEach(id => {
+                const audioEl = document.getElementById(id);
+                if (audioEl) {
+                    const src = audioEl.getAttribute('src') || audioEl.src;
+                    if (src) preloadAudio(src);
+                }
+            });
+            console.log('📦 [Part 8] Preloaded Quiz 1 assets in background.');
+        } catch (e) {}
+    }, 1500);
 
     const fallbackDuration = Math.max(
         (dom.soundV8 && Number.isFinite(dom.soundV8.duration) && dom.soundV8.duration > 0) ? dom.soundV8.duration : 0,

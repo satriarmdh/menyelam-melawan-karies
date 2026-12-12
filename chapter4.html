@@ -11,7 +11,7 @@
 
     <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
-    <script src="./js/shaders.js?v=20261201a"></script>
+    <script src="./js/shaders.js?v=20261212b"></script>
     <script>
         if (typeof AFRAME !== 'undefined') {
             AFRAME.registerComponent('quiz-next-trigger', {
@@ -245,15 +245,13 @@
             <a-entity id="video-container-part8" visible="false"
                 animation__slideout="property: position; to: -1.4 0 0; dur: 380; easing: easeInCubic; startEvents: trigger-slide-out"
                 animation__fadeout="property: scale; to: 0.7 0.7 0.7; dur: 380; easing: easeInCubic; startEvents: trigger-slide-out">
-                <!-- Urutan layer Part 8: Background -> Papan -> Mascot -> Play 3D Button -> Teks -->
+                <!-- Urutan layer Part 8: Background -> Mascot (termasuk Papan) -> Play 3D Button -> Teks -->
                 <a-video id="video-part8-background" src="#vid-part8-background" position="0 0 0.10" height="1" width="1"
                     material="shader: chromakey-magenta; src: #vid-part8-background; transparent: true; side: double; depthWrite: false"></a-video>
-                <a-video id="video-part8-papan" src="#vid-part8-papan" position="0 0 0.15" height="1" width="1"
-                    material="shader: chromakey-magenta; src: #vid-part8-papan; transparent: true; side: double; depthWrite: false"></a-video>
                 <a-video id="video-part8-mascot" src="#vid-part8-mascot" position="0 0 0.20" height="1" width="1"
                     material="shader: chromakey-advanced; src: #vid-part8-mascot; transparent: true; side: double; depthWrite: false"></a-video>
 
-                <!-- 3D Play Button (Pada papan kuning di video PAPAN-2 / MASCOT-4 Chapter 4 Part 8) -->
+                <!-- 3D Play Button (Pada papan kuning di video MASCOT-4 Chapter 4 Part 8) -->
                 <a-image id="btn-play-part8-3d" class="clickable" src="#img-part8-play-btn" position="-0.146 0.136 0.26"
                     height="0.085" width="0.085"
                     material="shader: flat; src: #img-part8-play-btn; transparent: true; opacity: 0; alphaTest: 0.01; side: double; depthWrite: false"
@@ -421,7 +419,6 @@
             <!-- Part 8 -->
             <img id="img-part8-play-btn" src="./addon-image/chapter2/play-button-crop.png" crossorigin="anonymous" />
             <video id="vid-part8-background" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
-            <video id="vid-part8-papan" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
             <video id="vid-part8-mascot" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
             <video id="vid-part8-teks" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
 
@@ -486,7 +483,7 @@
         </a-assets>
     </a-scene>
 
-    <script type="module" src="./js/chapter4/main.js?v=20261201a"></script>
+    <script type="module" src="./js/chapter4/main.js?v=20261212b"></script>
     <script src="./js/devToolbar.js?v=20261201a"></script>
 </body>
 
