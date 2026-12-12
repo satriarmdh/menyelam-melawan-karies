@@ -1,6 +1,6 @@
 import { state, dom, videos } from '../state.js';
-import { fadeInContainer, fadeOutContainer, fadeAudioOut, hideAllContainersExcept, isContainerVisible } from '../utils.js';
-import { ensurePartLoaded, preloadPart, releasePartVideos } from '../loader.js';
+import { fadeInContainer, fadeOutContainer, fadeAudioOut, hideAllContainersExcept, isContainerVisible, waitForVideoFrameReady, refreshContainerVideoTextures } from '../utils.js';
+import { ensurePartLoaded, preloadPart, releasePartVideos, unloadPartVideos } from '../loader.js';
 
 export async function playPart3() {
     if (state.isPlaying || !state.part2Finished || (state.currentPart !== 2 && state.currentPart !== 3) || state.isTransitioning) {
@@ -9,7 +9,6 @@ export async function playPart3() {
     }
 
     ensurePartLoaded(3);
-    preloadPart(4);
 
     state.isMarkerLocked = true;
     state.lockedMarker = 3;
@@ -41,6 +40,10 @@ async function startPart3Videos() {
     dom.statusBar.classList.add('tracking');
     dom.statusBar.classList.remove('finished');
 
+    for (let prev = 1; prev < 3; prev++) {
+        unloadPartVideos(prev);
+    }
+
     videos.part3.forEach(v => {
         if (!v) return;
         v.muted = true;
@@ -50,24 +53,35 @@ async function startPart3Videos() {
         }
     });
 
-    if (dom.containerPart3 && !wasVisible) fadeInContainer(dom.containerPart3, 300);
-    else if (dom.containerPart3) dom.containerPart3.setAttribute('visible', true);
+    await Promise.all(videos.part3.map(v => waitForVideoFrameReady(v, 2500)));
 
     const playPromises = videos.part3.map(v => {
         if (!v) return Promise.resolve();
         v.muted = true;
         return v.play().catch(e => console.error('❌ [Part 3] Video play error:', e));
     });
-    await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 600))]);
+    await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 1200))]);
+
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    refreshContainerVideoTextures(dom.containerPart3);
+
+    if (dom.containerPart3 && !wasVisible) fadeInContainer(dom.containerPart3, 300);
+    else if (dom.containerPart3) dom.containerPart3.setAttribute('visible', true);
+
+    setTimeout(() => preloadPart(4), 1200);
 
     videos.part3.forEach(v => {
         if (!v) return;
+        if (v._ch3FreezeHandler) {
+            v.removeEventListener('timeupdate', v._ch3FreezeHandler);
+        }
         const preventBlackScreen = function () {
             if (this.duration && this.currentTime > 1.0 && (this.duration - this.currentTime <= 0.5)) {
                 this.pause();
                 this.removeEventListener('timeupdate', preventBlackScreen);
             }
         };
+        v._ch3FreezeHandler = preventBlackScreen;
         v.addEventListener('timeupdate', preventBlackScreen);
     });
 
@@ -113,10 +127,9 @@ async function startPart3Videos() {
 
         releasePartVideos(3);
         preloadPart(4);
-            if (dom.containerPart3) {
+        if (dom.containerPart3) {
             fadeOutContainer(dom.containerPart3, 250, () => {
                 releasePartVideos(3);
-        preloadPart(4);
             });
         }
 

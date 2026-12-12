@@ -1,5 +1,5 @@
 import { state, dom, allVideos, videos } from "./state.js";
-import { preloadPart, ensurePartLoaded, releasePartVideos } from "./loader.js";
+import { preloadPart, ensurePartLoaded, releasePartVideos, unloadPartVideos } from "./loader.js";
 import { unlockAudioContext, stopAllWebAudio } from '../audioManager.js';
 
 // AREA IMPORT FUNGSI PART
@@ -310,6 +310,10 @@ export function restartFromBeginning() {
     allContainers.forEach((c) => { if (c) c.setAttribute("visible", false); });
 
     allVideos.forEach((v) => { if (v) { v.pause(); v.currentTime = 0; } });
+    for (let p = 2; p <= 8; p++) {
+        unloadPartVideos(p);
+    }
+    preloadPart(1);
 
     state.currentPart = 0;
     state.part1Finished = false; state.part2Finished = false; state.part3Finished = false;

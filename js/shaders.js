@@ -1149,16 +1149,13 @@ AFRAME.registerShader('chromakey-yellow', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
 
         this.material = new THREE.ShaderMaterial({
-            uniforms: { tex: { value: videoTexture } },
+            uniforms: {
+                tex: { value: videoTexture },
+                uReady: { value: isVideoFrameReady(el) ? 1.0 : 0.0 }
+            },
             vertexShader: `
                 varying vec2 vUv;
                 void main() {
@@ -1168,9 +1165,14 @@ AFRAME.registerShader('chromakey-yellow', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 varying vec2 vUv;
 
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
 
                     // Deteksi warna Kuning Cerah (#FDF600 / RGB ~253, 246, 0):
@@ -1207,34 +1209,13 @@ AFRAME.registerShader('chromakey-yellow', {
             blending: THREE.NormalBlending
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
     },
     update: function (data) {
-        if (data.src) {
-            let el = data.src;
-            if (typeof el === 'string') el = document.querySelector(el);
-            if (el) {
-                const videoTexture = new THREE.VideoTexture(el);
-                videoTexture.minFilter = THREE.LinearFilter;
-                videoTexture.magFilter = THREE.LinearFilter;
-                videoTexture.format = THREE.RGBAFormat;
-                videoTexture.generateMipmaps = false;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
-                if (this.material && this.material.uniforms && this.material.uniforms.tex) {
-                    this.material.uniforms.tex.value = videoTexture;
-                    this.material.map = videoTexture;
-                    this.material.needsUpdate = true;
-                }
-            }
-        }
+        updateVideoShaderTexture(this, data);
     },
     tick: function () {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 
@@ -1246,16 +1227,13 @@ AFRAME.registerShader('chromakey-mauve', {
         if (typeof el === 'string') {
             el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
         }
-        const videoTexture = new THREE.VideoTexture(el || data.src);
-        videoTexture.minFilter = THREE.LinearFilter;
-        videoTexture.magFilter = THREE.LinearFilter;
-        videoTexture.format = THREE.RGBAFormat;
-        videoTexture.generateMipmaps = false;
-        videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-        videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
 
         this.material = new THREE.ShaderMaterial({
-            uniforms: { tex: { value: videoTexture } },
+            uniforms: {
+                tex: { value: videoTexture },
+                uReady: { value: isVideoFrameReady(el) ? 1.0 : 0.0 }
+            },
             vertexShader: `
                 varying vec2 vUv;
                 void main() {
@@ -1265,9 +1243,14 @@ AFRAME.registerShader('chromakey-mauve', {
             `,
             fragmentShader: `
                 uniform sampler2D tex;
+                uniform float uReady;
                 varying vec2 vUv;
 
                 void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
                     vec4 color = texture2D(tex, vUv);
 
                     // Deteksi warna Mauve / Ungu Mawar (#AC699D / RGB ~172, 105, 157):
@@ -1306,34 +1289,13 @@ AFRAME.registerShader('chromakey-mauve', {
             blending: THREE.NormalBlending
         });
         this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
     },
     update: function (data) {
-        if (data.src) {
-            let el = data.src;
-            if (typeof el === 'string') el = document.querySelector(el);
-            if (el) {
-                const videoTexture = new THREE.VideoTexture(el);
-                videoTexture.minFilter = THREE.LinearFilter;
-                videoTexture.magFilter = THREE.LinearFilter;
-                videoTexture.format = THREE.RGBAFormat;
-                videoTexture.generateMipmaps = false;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
-                if (this.material && this.material.uniforms && this.material.uniforms.tex) {
-                    this.material.uniforms.tex.value = videoTexture;
-                    this.material.map = videoTexture;
-                    this.material.needsUpdate = true;
-                }
-            }
-        }
+        updateVideoShaderTexture(this, data);
     },
     tick: function () {
-        if (this.material && this.material.uniforms && this.material.uniforms.tex && this.material.uniforms.tex.value) {
-            const t = this.material.uniforms.tex.value;
-            if (t.image && t.image.readyState >= 2 && !t.image.paused) {
-                t.needsUpdate = true;
-            }
-        }
+        tickVideoShaderTexture(this.material);
     }
 });
 

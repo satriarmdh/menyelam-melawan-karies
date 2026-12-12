@@ -147,7 +147,25 @@ export function ensurePartLoaded(partNum) {
 }
 
 /**
- * Menghentikan dan mengosongkan decoder video dari part yang sudah selesai
+ * Melepas penuh decoder hardware & buffer memori video untuk part yang sudah lewat
+ */
+export function unloadPartVideos(partNum) {
+    if (!videos['part' + partNum]) return;
+    videos['part' + partNum].forEach(v => {
+        if (!v) return;
+        try {
+            v.pause();
+            if (v.getAttribute('src') || v.src) {
+                v.removeAttribute('src');
+                v.load();
+            }
+        } catch (e) { }
+    });
+    loadedParts.delete(partNum);
+}
+
+/**
+ * Menghentikan dan mengosongkan decoder video dari part yang baru selesai, serta melepas penuh part sebelumnya
  */
 export function releasePartVideos(partNum) {
     if (videos['part' + partNum]) {
@@ -159,6 +177,9 @@ export function releasePartVideos(partNum) {
                 } catch (e) { }
             }
         });
+    }
+    for (let prev = 1; prev < partNum; prev++) {
+        unloadPartVideos(prev);
     }
 }
 

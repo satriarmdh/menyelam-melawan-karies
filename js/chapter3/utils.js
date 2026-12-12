@@ -96,3 +96,57 @@ export function isContainerVisible(container) {
     const v = container.getAttribute('visible');
     return v === true || v === 'true';
 }
+
+export function waitForVideoFrameReady(video, timeoutMs = 2500) {
+    if (!video || (video.readyState >= 2 && video.videoWidth > 0)) {
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            video.removeEventListener('loadeddata', onReady);
+            video.removeEventListener('canplay', onReady);
+            video.removeEventListener('playing', onReady);
+            video.removeEventListener('error', done);
+            resolve();
+        };
+        const onReady = () => {
+            if (video.readyState >= 2 && video.videoWidth > 0) {
+                done();
+            }
+        };
+        const timer = setTimeout(done, timeoutMs);
+        video.addEventListener('loadeddata', onReady);
+        video.addEventListener('canplay', onReady);
+        video.addEventListener('playing', onReady);
+        video.addEventListener('error', done, { once: true });
+    });
+}
+
+export function refreshContainerVideoTextures(container) {
+    if (!container) return;
+    const aVids = container.querySelectorAll('a-video');
+    aVids.forEach((av) => {
+        const m = av && av.components && av.components.material && av.components.material.material;
+        if (!m) return;
+        if (m.uniforms && m.uniforms.tex && m.uniforms.tex.value) {
+            const t = m.uniforms.tex.value;
+            const img = t.image;
+            const ready = !!(img && img.readyState >= 2 && img.videoWidth > 0 && img.videoHeight > 0);
+            if (ready) {
+                m._hasVideoFrame = true;
+                if (m.uniforms.uReady) {
+                    m.uniforms.uReady.value = 1.0;
+                }
+                t._lastVideoTime = -1;
+                t.needsUpdate = true;
+            }
+        }
+        if (m.map && m.map.image && m.map.image.readyState >= 2 && m.map.image.videoWidth > 0) {
+            m.map.needsUpdate = true;
+        }
+    });
+}
