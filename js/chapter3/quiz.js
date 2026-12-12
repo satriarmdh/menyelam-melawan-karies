@@ -84,7 +84,7 @@ export const QUIZ_CONFIG = {
         videoBenar: "./compressed_ultra-videos/chapter3/quiz/quiz4/video/benar.mp4",
         videoSalah: "./compressed_ultra-videos/chapter3/quiz/quiz4/video/salah.mp4",
         shaderBenar: "chromakey-magenta",
-        shaderSalah: "chromakey-advanced",
+        shaderSalah: "chromakey-strict-green",
         soundPertanyaan: "./compressed_ultra-videos/chapter3/quiz/quiz4/sound/pertanyaan.mp3",
         soundBenar: "./compressed_ultra-videos/chapter3/quiz/quiz4/sound/benar.mp3",
         soundSalah: "./compressed_ultra-videos/chapter3/quiz/quiz4/sound/salah.mp3",

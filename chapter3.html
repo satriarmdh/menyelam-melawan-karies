@@ -11,7 +11,7 @@
 
     <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
-    <script src="./js/shaders.js?v=20261212b"></script>
+    <script src="./js/shaders.js?v=20261212c"></script>
     <script>
         if (typeof AFRAME !== 'undefined') {
             AFRAME.registerComponent('quiz-next-trigger', {
@@ -155,12 +155,12 @@
                     material="shader: chromakey-magenta; src: #vid-part1-pantai; transparent: true; side: double"></a-video>
                 <a-video id="video-part1-anakkecil" src="#vid-part1-anakkecil" position="0 0 0.15" height="1.1" width="1.1"
                     material="shader: chromakey-advanced; src: #vid-part1-anakkecil; transparent: true; side: double"></a-video>
+                <a-video id="video-part1-mascot3" src="#vid-part1-mascot3" position="0 0 0.17" height="1.1" width="1.1" scale="-1 1 1"
+                    material="shader: chromakey-advanced; src: #vid-part1-mascot3; transparent: true; side: double"></a-video>
                 <a-image id="image-part1-kerajaan" src="#img-part1-kerajaan" position="0 0 0.18" height="1.1" width="1.1"
                     material="shader: flat; src: #img-part1-kerajaan; transparent: true; alphaTest: 0.5; side: double; depthWrite: false"></a-image>
                 <a-video id="video-part1-kerajaan" src="#vid-part1-kerajaan" position="0 0 0.20" height="1.1" width="1.1"
                     material="shader: chromakey-advanced; src: #vid-part1-kerajaan; transparent: true; side: double"></a-video>
-                <a-video id="video-part1-mascot3" src="#vid-part1-mascot3" position="0 0 0.25" height="1.1" width="1.1" scale="-1 1 1"
-                    material="shader: chromakey-advanced; src: #vid-part1-mascot3; transparent: true; side: double"></a-video>
                 <a-video id="video-part1-mascot1" src="#vid-part1-mascot1" position="0 0 0.30" height="1.1" width="1.1"
                     material="shader: chromakey-advanced; src: #vid-part1-mascot1; transparent: true; side: double"></a-video>
             </a-entity>
@@ -336,7 +336,7 @@
                     <a-video id="video-quiz-4-benar" src="#vid-quiz4-benar" position="0 0 0.10" height="1" width="1"
                         material="shader: chromakey-magenta; src: #vid-quiz4-benar; transparent: true; side: double; depthWrite: false"></a-video>
                     <a-video id="video-quiz-4-salah" src="#vid-quiz4-salah" position="0 0 0.11" height="1" width="1"
-                        material="shader: chromakey-advanced; src: #vid-quiz4-salah; transparent: true; side: double; depthWrite: false"></a-video>
+                        material="shader: chromakey-strict-green; src: #vid-quiz4-salah; transparent: true; side: double; depthWrite: false"></a-video>
                 </a-entity>
 
                 <!-- Quiz 5 Entity Group -->
@@ -511,7 +511,7 @@
         </a-assets>
     </a-scene>
 
-    <script type="module" src="./js/chapter3/main.js?v=20261212a"></script>
+    <script type="module" src="./js/chapter3/main.js?v=20261212c"></script>
     <script src="./js/devToolbar.js"></script>
 </body>
 

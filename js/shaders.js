@@ -1370,6 +1370,86 @@ AFRAME.registerShader('chromakey-strict-green', {
     }
 });
 
+// CHROMAKEY Shader - Khusus Rumput Laut & Batu (Chapter 1 Part 2 BATU SEAWEED-v2)
+// Menghapus green screen neon (R sangat rendah) sambil mempertahankan rumput laut hijau zaitun (R hangat) dan tepi batu biru yang halus
+AFRAME.registerShader('chromakey-seaweed', {
+    schema: { src: { type: 'map' } },
+    init: function (data) {
+        let el = data.src;
+        if (typeof el === 'string') {
+            el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
+        }
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
+        this.material = new THREE.ShaderMaterial({
+            uniforms: {
+                tex: { value: videoTexture },
+                uReady: { value: isVideoFrameReady(el) ? 1.0 : 0.0 }
+            },
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform sampler2D tex;
+                uniform float uReady;
+                varying vec2 vUv;
+                void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
+                    vec4 color = texture2D(tex, vUv);
+
+                    float maxRB = max(color.r, color.b);
+                    float greenDiff = color.g - maxRB;
+
+                    // Deteksi green screen neon murni (R sangat rendah, G & greenDiff tinggi)
+                    // Melindungi rumput laut zaitun / hijau kekuningan yang punya kanal R hangat
+                    float isGreen = smoothstep(0.24, 0.50, greenDiff)
+                        * smoothstep(0.55, 0.78, color.g)
+                        * (1.0 - smoothstep(0.22, 0.42, color.r));
+
+                    // Penghalusan tepi anti-aliasing antara batu biru muda dan green screen
+                    float rockEdge = smoothstep(0.14, 0.36, greenDiff)
+                        * smoothstep(0.78, 0.94, color.g)
+                        * smoothstep(0.22, 0.50, color.b)
+                        * (1.0 - smoothstep(0.55, 0.75, color.r));
+                    isGreen = max(isGreen, rockEdge);
+
+                    // Perlindungan area gelap / bayangan batang rumput laut
+                    float darkProtection = smoothstep(0.02, 0.10, max(color.g, maxRB));
+                    isGreen *= darkProtection;
+
+                    float alpha = 1.0 - isGreen;
+
+                    // Despill hanya pada piksel tepi semi-transparan agar warna hijau rumput laut tetap solid & cerah
+                    vec3 finalColor = color.rgb;
+                    if (alpha < 0.96 && finalColor.g > maxRB) {
+                        float despillWeight = 1.0 - smoothstep(0.65, 0.96, alpha);
+                        finalColor.g = mix(finalColor.g, maxRB, despillWeight);
+                    }
+
+                    gl_FragColor = vec4(finalColor, alpha);
+                }
+            `,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
+    },
+    update: function (data) {
+        updateVideoShaderTexture(this, data);
+    },
+    tick: function () {
+        tickVideoShaderTexture(this.material);
+    }
+});
+
 
 
 
