@@ -11,7 +11,7 @@
 
     <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
-    <script src="./js/shaders.js?v=20261014b"></script>
+    <script src="./js/shaders.js?v=20261212a"></script>
     <script>
         if (typeof AFRAME !== 'undefined') {
             AFRAME.registerComponent('quiz-next-trigger', {
@@ -167,8 +167,6 @@
                     material="shader: chromakey-cyan; src: #vid-bakteri-part1-v1; transparent: true; side: double"></a-video>
                 <a-video id="video-muntah-part1-v1" src="#vid-muntah-part1-v1" position="0 0 0.3" height="1" width="1"
                     material="shader: chromakey-blue; src: #vid-muntah-part1-v1; transparent: true; side: double"></a-video>
-                <a-video id="video-elemen-part1" src="#vid-elemen-part1" position="0 0 0.35" height="1" width="1"
-                    material="shader: chromakey-gray; src: #vid-elemen-part1; transparent: true; side: double" visible="false"></a-video>
             </a-entity>
         </a-entity>
 
@@ -189,6 +187,8 @@
                 <a-video id="video-mascot-part2-v2" src="#vid-mascot-part2-v2" position="0 0.01 0.20" height="1"
                     width="1"
                     material="shader: chromakey-blue; src: #vid-mascot-part2-v2; transparent: true; side: double"></a-video>
+                <a-video id="video-elemen-part2" src="#vid-elemen-part2" position="0 0.01 0.25" height="1" width="1"
+                    material="shader: chromakey-gray; src: #vid-elemen-part2; transparent: true; side: double" visible="false"></a-video>
             </a-entity>
         </a-entity>
 
@@ -440,8 +440,6 @@
                 muted></video>
             <video id="vid-orang-gigi-part1-v1" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline
                 muted></video>
-            <video id="vid-elemen-part1" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline
-                muted></video>
 
             <!-- Part 2 -->
             <video id="vid-muntah-part2-v1" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline
@@ -453,6 +451,8 @@
             <video id="vid-mascot-part2-v1" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline
                 muted></video>
             <video id="vid-mascot-part2-v2" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline
+                muted></video>
+            <video id="vid-elemen-part2" preload="auto" crossorigin="anonymous" playsinline webkit-playsinline
                 muted></video>
 
             <!-- Part 3 -->
@@ -575,42 +575,42 @@
 
             <video id="vid-quiz1-benar"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz1/video/benar.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
             <video id="vid-quiz1-salah"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz1/video/salah.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
 
             <video id="vid-quiz2-benar"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz2/video/benar.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
             <video id="vid-quiz2-salah"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz2/video/salah.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
 
             <video id="vid-quiz3-benar"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz3/video/benar.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
             <video id="vid-quiz3-salah"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz3/video/salah.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
 
             <video id="vid-quiz4-benar"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz4/video/benar.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
             <video id="vid-quiz4-salah"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz4/video/salah.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
 
             <video id="vid-quiz5-benar"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz5/video/benar.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
             <video id="vid-quiz5-salah"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz5/video/salah.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
 
             <video id="vid-quiz-score"
                 src="./compressed_ultra-videos/chapter1/quiz/final-scores/video/score.mp4"
-                preload="auto" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
+                preload="none" crossorigin="anonymous" playsinline webkit-playsinline muted></video>
 
             <audio id="sound-quiz1-pertanyaan"
                 src="./compressed_ultra-videos/chapter2/quiz/quiz1/sound/pertanyaan.mp3"
@@ -668,7 +668,7 @@
         </a-assets>
     </a-scene>
 
-    <script type="module" src="./js/chapter2/main.js?v=20261102b"></script>
+    <script type="module" src="./js/chapter2/main.js?v=20261212b"></script>
     <script src="./js/devToolbar.js"></script>
 </body>
 

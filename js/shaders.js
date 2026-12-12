@@ -1028,7 +1028,7 @@ if (AFRAME.shaders && AFRAME.shaders['chromakey-score']) {
     AFRAME.shaders['chromakey-lavender'] = AFRAME.shaders['chromakey-score'];
 }
 
-// CHROMAKEY Shader - Khusus Latar Abu-abu/Slate elemen-part1 (RGB: 73, 94, 107 / #495E6B)
+// CHROMAKEY Shader - Khusus Latar Abu-abu/Slate elemen-part2 (RGB: 73, 94, 107 / #495E6B)
 AFRAME.registerShader('chromakey-gray', {
     schema: { src: {type: 'map'} },
     init: function(data) {
@@ -1067,7 +1067,7 @@ AFRAME.registerShader('chromakey-gray', {
                         return;
                     }
 
-                    // Target background color abu-abu/slate elemen-part1 (RGB: 73, 94, 107 / #495E6B)
+                    // Target background color abu-abu/slate elemen-part2 (RGB: 73, 94, 107 / #495E6B)
                     // Normalisasi: 73.0/255.0 = 0.28627, 94.0/255.0 = 0.36863, 107.0/255.0 = 0.41961
                     vec3 keyColor = vec3(0.28627, 0.36863, 0.41961);
                     float dist = distance(color.rgb, keyColor);

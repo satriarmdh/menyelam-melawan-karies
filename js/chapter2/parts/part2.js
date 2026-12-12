@@ -1,6 +1,6 @@
 import { state, dom, videos } from '../state.js';
-import { fadeInContainer, fadeOutContainer, fadeAudioIn, hideAllContainersExcept, isContainerVisible } from '../utils.js';
-import { ensurePartLoaded, preloadPart, releasePartVideos } from '../loader.js';
+import { fadeInContainer, fadeOutContainer, fadeAudioIn, hideAllContainersExcept, isContainerVisible, waitForVideoFrameReady, refreshContainerVideoTextures } from '../utils.js';
+import { ensurePartLoaded, preloadPart, releasePartVideos, unloadPartVideos } from '../loader.js';
 
 export async function playPart2() {
     // Pengecekan guard
@@ -9,9 +9,8 @@ export async function playPart2() {
         return;
     }
     
-    // Pastikan aset Part 2 siap & prefetch Part 3 di background
+    // Pastikan aset Part 2 siap
     ensurePartLoaded(2);
-    preloadPart(3);
 
     state.isMarkerLocked = true;
     state.lockedMarker = 2;
@@ -44,26 +43,160 @@ async function startPart2Videos() {
     dom.statusBar.classList.add('tracking');
     dom.statusBar.classList.remove('finished');
     
+    for (let prev = 1; prev < 2; prev++) {
+        unloadPartVideos(prev);
+    }
+
     // Reset video ke awal
-    videos.part2.forEach(v => { v.pause(); v.currentTime = 0; });
-    
-    const playPromises = videos.part2.map(v => v.play().catch(e => console.error('❌ [Part 2] Video play error:', e)));
-    await Promise.all(playPromises);
-    console.log('📹 [Part 2] Semua video berjalan.');
-    
-    // FREEZE FRAME: pause video ~0.5 detik sebelum tamat agar tidak hitam
     videos.part2.forEach(v => {
-        v.addEventListener('timeupdate', function preventBlackScreen() {
+        if (!v) return;
+        v.muted = true;
+        if (v.currentTime > 0) {
+            v.pause();
+            v.currentTime = 0;
+        }
+    });
+
+    // Pastikan video elemen part 2 dalam state bersih (sembunyi sampai frame pertama siap terputar)
+    const elElemen2 = document.getElementById('video-elemen-part2');
+    const vElemen2 = document.getElementById('vid-elemen-part2');
+    if (elElemen2) {
+        elElemen2.removeAttribute('animation__scaledown');
+        elElemen2.setAttribute('scale', '1 1 1');
+        elElemen2.setAttribute('visible', false);
+    }
+
+    if (vElemen2 && elElemen2) {
+        if (vElemen2._elemenFirstTick) {
+            vElemen2.removeEventListener('timeupdate', vElemen2._elemenFirstTick);
+            vElemen2._elemenFirstTick = null;
+        }
+        const showElemenWhenReady = () => {
+            if (state.currentPart === 2 && state.isPlaying) {
+                elElemen2.setAttribute('visible', true);
+            }
+        };
+        if (vElemen2.currentTime > 0.05) {
+            showElemenWhenReady();
+        } else {
+            const onFirstTick = function () {
+                if (this.currentTime > 0.05) {
+                    this.removeEventListener('timeupdate', onFirstTick);
+                    vElemen2._elemenFirstTick = null;
+                    showElemenWhenReady();
+                }
+            };
+            vElemen2._elemenFirstTick = onFirstTick;
+            vElemen2.addEventListener('timeupdate', onFirstTick);
+        }
+    }
+    
+    await Promise.all(videos.part2.map(v => waitForVideoFrameReady(v, 2500)));
+
+    const playPromises = videos.part2.map(v => v ? v.play().catch(e => console.error('❌ [Part 2] Video play error:', e)) : Promise.resolve());
+    await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 1500))]);
+    console.log('📹 [Part 2] Semua video berjalan.');
+
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    refreshContainerVideoTextures(dom.containerPart2);
+    
+    // FREEZE FRAME: pause video ~0.5 detik sebelum tamat agar tidak hitam (khusus elemen-part2: animasi scale-down saat selesai)
+    videos.part2.forEach(v => {
+        if (!v) return;
+
+        if (v.id === 'vid-elemen-part2') {
+            if (v._cleanupFade) {
+                v._cleanupFade();
+            }
+
+            let isFadingOut = false;
+            let fadeTimeout = null;
+            let activeEl = null;
+
+            const finalizeHide = () => {
+                if (fadeTimeout) {
+                    clearTimeout(fadeTimeout);
+                    fadeTimeout = null;
+                }
+                if (activeEl) {
+                    activeEl.removeEventListener('animationcomplete__scaledown', finalizeHide);
+                    activeEl.setAttribute('visible', false);
+                    activeEl.setAttribute('scale', '1 1 1');
+                    activeEl.removeAttribute('animation__scaledown');
+                }
+                v.pause();
+                console.log('✨ [Part 2] Video #vid-elemen-part2 selesai durasi dan telah menghilang dengan animasi scale-down.');
+            };
+
+            const hideElemen = () => {
+                if (isFadingOut) return;
+                isFadingOut = true;
+
+                const el = document.getElementById('video-elemen-part2');
+                activeEl = el;
+                if (!el) {
+                    v.pause();
+                    return;
+                }
+
+                const animDuration = 600;
+                el.removeAttribute('animation__scaledown');
+                el.setAttribute('animation__scaledown', {
+                    property: 'scale',
+                    from: '1 1 1',
+                    to: '0 0 0',
+                    dur: animDuration,
+                    easing: 'easeInQuad'
+                });
+
+                el.addEventListener('animationcomplete__scaledown', finalizeHide, { once: true });
+                fadeTimeout = setTimeout(finalizeHide, animDuration + 50);
+            };
+
+            const handleElemenTimeUpdate = function () {
+                if (this.duration && (this.duration - this.currentTime <= 0.70)) {
+                    this.removeEventListener('timeupdate', handleElemenTimeUpdate);
+                    hideElemen();
+                }
+            };
+
+            const onEnded = () => hideElemen();
+
+            v.addEventListener('ended', onEnded, { once: true });
+            v.addEventListener('timeupdate', handleElemenTimeUpdate);
+
+            v._cleanupFade = () => {
+                if (fadeTimeout) {
+                    clearTimeout(fadeTimeout);
+                    fadeTimeout = null;
+                }
+                if (activeEl) {
+                    activeEl.removeEventListener('animationcomplete__scaledown', finalizeHide);
+                    activeEl.removeAttribute('animation__scaledown');
+                }
+                v.removeEventListener('timeupdate', handleElemenTimeUpdate);
+                v.removeEventListener('ended', onEnded);
+            };
+            return;
+        }
+
+        if (v._ch2FreezeHandler) {
+            v.removeEventListener('timeupdate', v._ch2FreezeHandler);
+        }
+        const preventBlackScreen = function () {
             if (this.duration && (this.duration - this.currentTime <= 0.5)) {
                 this.pause();
                 this.removeEventListener('timeupdate', preventBlackScreen);
             }
-        });
+        };
+        v._ch2FreezeHandler = preventBlackScreen;
+        v.addEventListener('timeupdate', preventBlackScreen);
     });
     
-    await new Promise(r => setTimeout(r, 150));
     if (dom.containerPart2 && !wasVisible) fadeInContainer(dom.containerPart2, 400);
     else if (dom.containerPart2) dom.containerPart2.setAttribute('visible', true);
+
+    setTimeout(() => preloadPart(3), 1200);
     
     try {
         if (dom.soundV2) {
@@ -100,6 +233,21 @@ async function startPart2Videos() {
         if (hasFinished) return;
         hasFinished = true;
         clearTimeout(safetyTimer);
+
+        const vElemen = document.getElementById('vid-elemen-part2');
+        if (vElemen) {
+            if (vElemen._elemenFirstTick) {
+                vElemen.removeEventListener('timeupdate', vElemen._elemenFirstTick);
+                vElemen._elemenFirstTick = null;
+            }
+            if (vElemen._cleanupFade) vElemen._cleanupFade();
+        }
+        const elElemen = document.getElementById('video-elemen-part2');
+        if (elElemen) {
+            elElemen.removeAttribute('animation__scaledown');
+            elElemen.setAttribute('scale', '1 1 1');
+            elElemen.setAttribute('visible', false);
+        }
 
         console.log('✅ [Part 2] Selesai! Video dibersihkan.');
         state.isPlaying = false;

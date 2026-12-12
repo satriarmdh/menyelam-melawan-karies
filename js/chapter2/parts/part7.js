@@ -1,6 +1,6 @@
 import { state, dom, videos } from '../state.js';
-import { fadeInContainer, fadeOutContainer, fadeAudioIn, hideAllContainersExcept, isContainerVisible } from '../utils.js';
-import { ensurePartLoaded, preloadPart, releasePartVideos } from '../loader.js';
+import { fadeInContainer, fadeOutContainer, fadeAudioIn, hideAllContainersExcept, isContainerVisible, waitForVideoFrameReady, refreshContainerVideoTextures } from '../utils.js';
+import { ensurePartLoaded, preloadPart, releasePartVideos, unloadPartVideos } from '../loader.js';
 import { playPart8 } from './part8.js';
 
 export async function playPart7() {
@@ -10,9 +10,8 @@ export async function playPart7() {
         return;
     }
     
-    // Pastikan aset Part 7 siap & prefetch Part 8 di background
+    // Pastikan aset Part 7 siap
     ensurePartLoaded(7);
-    preloadPart(8);
 
     state.isMarkerLocked = true;
     state.lockedMarker = 7;
@@ -45,26 +44,49 @@ async function startPart7Videos() {
     dom.statusBar.classList.add('tracking');
     dom.statusBar.classList.remove('finished');
     
+    for (let prev = 1; prev < 7; prev++) {
+        unloadPartVideos(prev);
+    }
+
     // Reset video ke awal
-    videos.part7.forEach(v => { v.pause(); v.currentTime = 0; });
+    videos.part7.forEach(v => {
+        if (!v) return;
+        v.muted = true;
+        if (v.currentTime > 0) {
+            v.pause();
+            v.currentTime = 0;
+        }
+    });
+
+    await Promise.all(videos.part7.map(v => waitForVideoFrameReady(v, 2500)));
     
-    const playPromises = videos.part7.map(v => v.play().catch(e => console.error('❌ [Part 7] Video play error:', e)));
-    await Promise.all(playPromises);
+    const playPromises = videos.part7.map(v => v ? v.play().catch(e => console.error('❌ [Part 7] Video play error:', e)) : Promise.resolve());
+    await Promise.race([Promise.all(playPromises), new Promise(r => setTimeout(r, 1500))]);
     console.log('📹 [Part 7] Semua video berjalan.');
+
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    refreshContainerVideoTextures(dom.containerPart7);
     
     // FREEZE FRAME
     videos.part7.forEach(v => {
-        v.addEventListener('timeupdate', function preventBlackScreen() {
+        if (!v) return;
+        if (v._ch2FreezeHandler) {
+            v.removeEventListener('timeupdate', v._ch2FreezeHandler);
+        }
+        const preventBlackScreen = function () {
             if (this.duration && (this.duration - this.currentTime <= 0.5)) {
                 this.pause();
                 this.removeEventListener('timeupdate', preventBlackScreen);
             }
-        });
+        };
+        v._ch2FreezeHandler = preventBlackScreen;
+        v.addEventListener('timeupdate', preventBlackScreen);
     });
     
-    await new Promise(r => setTimeout(r, 150));
     if (dom.containerPart7 && !wasVisible) fadeInContainer(dom.containerPart7, 400);
     else if (dom.containerPart7) dom.containerPart7.setAttribute('visible', true);
+
+    setTimeout(() => preloadPart(8), 1200);
     
     try {
         if (dom.soundV7) {

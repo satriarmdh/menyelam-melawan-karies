@@ -70,13 +70,12 @@ export const videos = {
     part1: [
         document.getElementById('vid-bakteri-part1-v1'), document.getElementById('vid-balon-bebek-part1-v1'),
         document.getElementById('vid-kolam-renang-part1-v1'), document.getElementById('vid-mascot-part1-v1'),
-        document.getElementById('vid-muntah-part1-v1'), document.getElementById('vid-orang-gigi-part1-v1'),
-        document.getElementById('vid-elemen-part1')
+        document.getElementById('vid-muntah-part1-v1'), document.getElementById('vid-orang-gigi-part1-v1')
     ],
     part2: [
         document.getElementById('vid-muntah-part2-v1'), document.getElementById('vid-orang-makan-part2-v1'),
         document.getElementById('vid-kue-part2-v1'), document.getElementById('vid-mascot-part2-v1'),
-        document.getElementById('vid-mascot-part2-v2')
+        document.getElementById('vid-mascot-part2-v2'), document.getElementById('vid-elemen-part2')
     ],
     part3: [
         document.getElementById('vid-balon-bebek-part3-v1'), document.getElementById('vid-badan-orang-part3-v1'),

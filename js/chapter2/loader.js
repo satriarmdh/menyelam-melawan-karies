@@ -11,8 +11,7 @@ export const PART_CONFIG = {
             { id: 'vid-kolam-renang-part1-v1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part1/kolam renang.mp4') },
             { id: 'vid-mascot-part1-v1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part1/mascot.mp4') },
             { id: 'vid-muntah-part1-v1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part1/muntah.mp4') },
-            { id: 'vid-orang-gigi-part1-v1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part1/orang gigi.mp4') },
-            { id: 'vid-elemen-part1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part1/elemen-part1.mp4') }
+            { id: 'vid-orang-gigi-part1-v1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part1/orang gigi.mp4') }
         ],
         audio: { id: 'sound-v1', src: getMediaUrl('./sounds/chapter2/output-sounds/sound-v1.MP3') }
     },
@@ -22,7 +21,8 @@ export const PART_CONFIG = {
             { id: 'vid-orang-makan-part2-v1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part2/orang makan.mp4') },
             { id: 'vid-kue-part2-v1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part2/kue.mp4') },
             { id: 'vid-mascot-part2-v1', src: getMediaUrl('./compressed_ultra-videos/chapter2/part2/mascot.mp4') },
-            { id: 'vid-mascot-part2-v2', src: getMediaUrl('./compressed_ultra-videos/chapter2/part2/mascot 2.mp4') }
+            { id: 'vid-mascot-part2-v2', src: getMediaUrl('./compressed_ultra-videos/chapter2/part2/mascot 2.mp4') },
+            { id: 'vid-elemen-part2', src: getMediaUrl('./compressed_ultra-videos/chapter2/part2/elemen-part2.mp4') }
         ],
         audio: { id: 'sound-v2', src: getMediaUrl('./sounds/chapter2/output-sounds/sound-v2.MP3') }
     },
@@ -129,7 +129,25 @@ export function ensurePartLoaded(partNum) {
 }
 
 /**
- * Menghentikan dan mengosongkan decoder video dari part yang sudah selesai
+ * Melepas penuh decoder hardware & buffer memori video untuk part yang sudah lewat
+ */
+export function unloadPartVideos(partNum) {
+    if (!videos['part' + partNum]) return;
+    videos['part' + partNum].forEach(v => {
+        if (!v) return;
+        try {
+            v.pause();
+            if (v.getAttribute('src') || v.src) {
+                v.removeAttribute('src');
+                v.load();
+            }
+        } catch (e) {}
+    });
+    loadedParts.delete(partNum);
+}
+
+/**
+ * Menghentikan decoder video dari part yang baru selesai dan melepas penuh part sebelumnya
  */
 export function releasePartVideos(partNum) {
     if (videos['part' + partNum]) {
@@ -141,6 +159,9 @@ export function releasePartVideos(partNum) {
                 } catch(e) {}
             }
         });
+    }
+    for (let prev = 1; prev < partNum; prev++) {
+        unloadPartVideos(prev);
     }
 }
 

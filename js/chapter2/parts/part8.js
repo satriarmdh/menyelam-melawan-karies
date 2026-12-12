@@ -1,6 +1,6 @@
 import { state, dom, videos } from '../state.js';
 import { fadeInContainer, fadeOutContainer, fadeAudioIn, hideAllContainersExcept, isContainerVisible } from '../utils.js';
-import { ensurePartLoaded } from '../loader.js';
+import { ensurePartLoaded, unloadPartVideos } from '../loader.js';
 
 let isPlayButtonActive = false;
 let isNavigatingQuiz = false;
@@ -318,6 +318,11 @@ async function startPart8Videos() {
     
     console.log(`📋 [Part 8] Memeriksa daftar video (Total: ${videos.part8.length} video):`);
     
+    // Lepas penuh decoder part sebelumnya sebelum Part 8 mulai
+    for (let prev = 1; prev <= 7; prev++) {
+        unloadPartVideos(prev);
+    }
+
     // Reset video ke awal & sembunyikan tombol play 3D
     hidePlayPart8Button();
 
