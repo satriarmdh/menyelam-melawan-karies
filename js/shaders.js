@@ -1299,6 +1299,77 @@ AFRAME.registerShader('chromakey-mauve', {
     }
 });
 
+// CHROMAKEY Shader - Strict Pure Green (melindungi objek mint / biru muda / aqua seperti Chapter 3 Part 5 MASCOTSELIMUT-2)
+AFRAME.registerShader('chromakey-strict-green', {
+    schema: { src: { type: 'map' } },
+    init: function (data) {
+        let el = data.src;
+        if (typeof el === 'string') {
+            el = document.querySelector(el) || document.getElementById(el.replace('#', ''));
+        }
+        const videoTexture = createOptimizedVideoTexture(el || data.src);
+        this.material = new THREE.ShaderMaterial({
+            uniforms: {
+                tex: { value: videoTexture },
+                uReady: { value: isVideoFrameReady(el) ? 1.0 : 0.0 }
+            },
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform sampler2D tex;
+                uniform float uReady;
+                varying vec2 vUv;
+                void main() {
+                    if (uReady < 0.5) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+                        return;
+                    }
+                    vec4 color = texture2D(tex, vUv);
+
+                    // Dominasi hijau murni (green screen RGB ~18,254,15) sambil melindungi objek mint/biru muda (R/B tinggi)
+                    float maxRB = max(color.r, color.b);
+                    float greenDiff = color.g - maxRB;
+
+                    float isGreen = smoothstep(0.32, 0.55, greenDiff)
+                        * smoothstep(0.50, 0.72, color.g)
+                        * (1.0 - smoothstep(0.30, 0.52, maxRB));
+
+                    // Perlindungan mutlak area gelap / mata / pupil / garis hitam
+                    float darkProtection = smoothstep(0.02, 0.10, max(color.g, maxRB));
+                    isGreen *= darkProtection;
+
+                    float alpha = 1.0 - isGreen;
+
+                    // Despill hanya pada piksel tepian semi-transparan agar warna mint/biru muda selimut tetap solid
+                    vec3 finalColor = color.rgb;
+                    if (alpha < 0.95 && finalColor.g > maxRB) {
+                        float despillWeight = 1.0 - smoothstep(0.65, 0.95, alpha);
+                        finalColor.g = mix(finalColor.g, maxRB, despillWeight);
+                    }
+
+                    gl_FragColor = vec4(finalColor, alpha);
+                }
+            `,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        this.material.map = videoTexture;
+        bindVideoReadiness(this.material, videoTexture, el || data.src);
+    },
+    update: function (data) {
+        updateVideoShaderTexture(this, data);
+    },
+    tick: function () {
+        tickVideoShaderTexture(this.material);
+    }
+});
+
 
 
 
